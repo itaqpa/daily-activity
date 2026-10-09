@@ -50,7 +50,7 @@ jobs:
           docker build -f- -t "$REPO/backend:${{ github.sha }}" -t "$REPO/backend:latest" . <<'EOF'
           FROM node:22-alpine
           WORKDIR /app
-          COPY package*.json ./
+          COPY Server/package*.json ./
           RUN npm ci --omit=dev
           COPY Server ./Server
           EXPOSE 8000
@@ -72,13 +72,11 @@ jobs:
 
           FROM node:22-alpine
           WORKDIR /app
-          COPY package*.json ./
-          COPY vite.config.js ./
+          RUN npm install --global vite@8.3.0 && npm cache clean --force
           COPY --from=build /app/scripts ./scripts
-          COPY --from=build /app/node_modules ./node_modules
           COPY --from=build /app/dist ./dist
           EXPOSE 4173
-          CMD ["sh", "-c", "node scripts/start-frontend.mjs && npm run preview -- --host 0.0.0.0 --port 4173"]
+          CMD ["sh", "-c", "node scripts/start-frontend.mjs && vite preview --host 0.0.0.0 --port 4173"]
           EOF
 
           docker push "$REPO/backend:${{ github.sha }}"
