@@ -103,6 +103,14 @@ INSERT INTO permissions (nama_permission, deskripsi) VALUES
 ('surveyor_create', 'Menambah Data Surveyor'),
 ('surveyor_edit', 'Mengubah Data Surveyor'),
 ('surveyor_delete', 'Menghapus Data Surveyor'),
-('surveyor_export', 'Export Data Surveyor')
+('surveyor_export', 'Export Data Surveyor'),
+
+-- 17. Modul AQPA Industrial Mapping System
+('industrial_mapping_view', 'Melihat AQPA Industrial Mapping System'),
+('industrial_mapping_create', 'Menambah Data Industrial Mapping'),
+('industrial_mapping_edit', 'Mengubah Catatan Sendiri (Industrial Mapping)'),
+('industrial_mapping_edit_all', 'Mengubah Catatan Semua User (Industrial Mapping)'),
+('industrial_mapping_delete', 'Menghapus Catatan Industrial Mapping'),
+('industrial_mapping_export', 'Export Data Industrial Mapping')
 
 ON CONFLICT (nama_permission) DO NOTHING;
