@@ -12,7 +12,8 @@ import {
   Shield,
   LogOut,
   ArrowRight,
-  ClipboardList
+  ClipboardList,
+  Map
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
@@ -71,6 +72,10 @@ export default function Portal() {
     'surveyor_view'
   ]);
 
+  const hasIndustrialMappingAccess = canAccessModule([
+    'industrial_mapping_view'
+  ]);
+
   const allModules = [
     {
       title: 'Daily Activity Sales',
@@ -101,6 +106,16 @@ export default function Portal() {
       shadowClass: 'shadow-green-500/20',
       path: '/survey-product',
       hasAccess: hasSurveyProductAccess
+    },
+    {
+      title: 'AQPA Industrial Mapping System',
+      description: 'Pemetaan kawasan industri, perusahaan, dan potensi pasar',
+      icon: <Map className="w-7 h-7 text-amber-600" />,
+      bgClass: 'bg-amber-50/80',
+      borderClass: 'border-amber-100',
+      shadowClass: 'shadow-amber-500/20',
+      path: '/industrial-mapping',
+      hasAccess: hasIndustrialMappingAccess
     }
   ];
 

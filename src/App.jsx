@@ -36,6 +36,7 @@ import DataCustomer from './marketing/pages/master-data/DataCustomer';
 import DataManpower from './master-admin/DataManpower';
 import UserManagement from './master-admin/user-management/UserManagement';
 import SurveyQuestionPage from './master-admin/survey-question/SurveyQuestionPage';
+import IndustrialMappingPage from './industrial-mapping/IndustrialMappingPage';
 
 
 import CatatAktivitas from './marketing/pages/activities/CatatAktivitas';
@@ -138,6 +139,12 @@ function App() {
               <Route path="reports" element={<SurveyProductReports />} />
               <Route path="master-data/surveyor" element={<DataSurveyor />} />
               <Route path=":id" element={<SurveyProductShow />} />
+            </Route>
+          </Route>
+
+          <Route path="/industrial-mapping" element={<ProtectedRoute />}>
+            <Route element={<ModuleGuard requiredPermissions={['industrial_mapping_view']} />}>
+              <Route index element={<IndustrialMappingPage />} />
             </Route>
           </Route>
 

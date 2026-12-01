@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Search, Bell, ChevronDown, LayoutDashboard, Wrench, Shield, LogOut, Settings, ClipboardList } from 'lucide-react';
+import { Search, Bell, ChevronDown, LayoutDashboard, Wrench, Shield, LogOut, Settings, ClipboardList, Map } from 'lucide-react';
 
 import OfflineSyncIndicator from '../OfflineSyncIndicator';
 
@@ -32,10 +32,14 @@ export default function Topbar({ currentModule, dark = false, onToggleDark = nul
 
   const hasDinasLuarAccess = ['install_project_view', 'daily_progress_view', 'laporan_project_view', 'pengeluaran_view', 'manpower_view'].some(p => hasPermission(p));
 
+  const roleStr = `${user?.role || ''} ${user?.jabatan || ''} ${user?.nama_jabatan || ''}`.toLowerCase();
+  const isSuperAdmin = roleStr.includes('super admin') || roleStr.includes('super_admin');
+
   const allModules = [
     { name: 'Daily Activity Sales', icon: <LayoutDashboard className="w-4 h-4 text-blue-600" />, path: marketingPath, hasAccess: hasMarketingAccess },
     { name: 'Installation Project', icon: <Wrench className="w-4 h-4 text-cyan-500" />, path: '/installation-project-v2', hasAccess: hasDinasLuarAccess },
-    { name: 'Survey Product', icon: <ClipboardList className="w-4 h-4 text-emerald-600" />, path: '/survey-product', hasAccess: hasPermission('survey_product_view') }
+    { name: 'Survey Product', icon: <ClipboardList className="w-4 h-4 text-emerald-600" />, path: '/survey-product', hasAccess: hasPermission('survey_product_view') },
+    { name: 'AQPA Industrial Mapping System', icon: <Map className="w-4 h-4 text-amber-600" />, path: '/industrial-mapping', hasAccess: isSuperAdmin || hasPermission('industrial_mapping_view') }
   ];
 
   const modules = allModules.filter(mod => mod.hasAccess);

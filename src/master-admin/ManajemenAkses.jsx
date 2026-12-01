@@ -277,6 +277,7 @@ export default function ManajemenAkses() {
       else if (p.nama_permission.startsWith("survey_product")) key = "Survey Product";
       else if (p.nama_permission.startsWith("survey_question")) key = "Survey Question";
       else if (p.nama_permission.startsWith("surveyor")) key = "Data Surveyor";
+      else if (p.nama_permission.startsWith("industrial_mapping")) key = "AQPA Industrial Mapping System";
       
       if (!groups[key]) groups[key] = [];
       groups[key].push(p);
