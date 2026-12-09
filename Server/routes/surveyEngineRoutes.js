@@ -578,7 +578,8 @@ export default function (pool) {
           spd.nama_surveyor,
           COALESCE(progress.jumlah_item, 0)::int AS jumlah_item,
           COALESCE(progress.jumlah_jenis_product, 0)::int AS jumlah_jenis_product,
-          COALESCE(progress.percent_kelengkapan, 0)::int AS percent_kelengkapan
+          COALESCE(progress.percent_kelengkapan, 0)::int AS percent_kelengkapan,
+          COALESCE(progress.products, '[]'::json) AS product_progress
         FROM survey_product_data spd
         LEFT JOIN LATERAL (
           SELECT divisi_id
@@ -593,7 +594,8 @@ export default function (pool) {
             survey_id,
             COUNT(*)::int AS jumlah_item,
             COUNT(DISTINCT product_code)::int AS jumlah_jenis_product,
-            COALESCE(ROUND(AVG(percent)), 0)::int AS percent_kelengkapan
+            COALESCE(ROUND(AVG(percent)), 0)::int AS percent_kelengkapan,
+            COALESCE(json_agg(json_build_object('code', product_code, 'percent', percent)) FILTER (WHERE product_code IS NOT NULL), '[]'::json) AS products
           FROM survey_product_progress
           GROUP BY survey_id
         ) progress ON progress.survey_id = spd.id
@@ -613,7 +615,8 @@ export default function (pool) {
           status: row.status,
           jumlah_item: Number(row.jumlah_item || 0),
           jumlah_jenis_product: Number(row.jumlah_jenis_product || 0),
-          percent_kelengkapan: Number(row.percent_kelengkapan || 0)
+          percent_kelengkapan: Number(row.percent_kelengkapan || 0),
+          product_progress: row.product_progress
         }))
       });
     } catch (error) {
@@ -625,6 +628,9 @@ export default function (pool) {
   router.get('/product-drafts/:id', async (req, res) => {
     try {
       const { id } = req.params;
+      if (!/^\d+$/.test(id)) {
+        return res.status(404).json({ error: 'Survey product tidak ditemukan' });
+      }
       const surveyResult = await pool.query(
         `SELECT
            id,

@@ -104,7 +104,7 @@ export default function Portal() {
       bgClass: 'bg-green-50/80',
       borderClass: 'border-green-100',
       shadowClass: 'shadow-green-500/20',
-      path: '/survey-product',
+      path: hasPermission('survey_product_view') ? '/survey-product/home' : '/survey-product/master-data/surveyor',
       hasAccess: hasSurveyProductAccess
     },
     {

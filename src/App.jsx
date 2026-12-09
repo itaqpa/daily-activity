@@ -58,6 +58,7 @@ import StandaloneAddCost from './install-project/pages/StandaloneAddCost';
 import SurveyProductList from './survey-product/SurveyProductList';
 import SurveyProductShow from './survey-product/SurveyProductShow';
 import SurveyProductReports from './survey-product/SurveyProductReports';
+import SurveyProductHome from './survey-product/SurveyProductHome';
 import DataSurveyor from './master-admin/surveyor/DataSurveyor';
 import FormSurveyProductPage from './survey-product/formsurveyproduct/FormSurveyProductPage';
 
@@ -135,6 +136,7 @@ function App() {
           <Route path="/survey-product" element={<ProtectedRoute />}>
             <Route element={<ModuleGuard requiredPermissions={['survey_product_view', 'surveyor_view']} />}>
               <Route index element={<SurveyProductList />} />
+              <Route path="home" element={<SurveyProductHome />} />
               <Route path="create" element={<FormSurveyProductPage />} />
               <Route path="reports" element={<SurveyProductReports />} />
               <Route path="master-data/surveyor" element={<DataSurveyor />} />

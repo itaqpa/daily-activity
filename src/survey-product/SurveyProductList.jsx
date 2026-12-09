@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import MainLayout from '../components/layouts/MainLayout';
 import { Eye, Edit, Trash2, Plus, FileSpreadsheet, MapPin, Calendar, Box, PackageOpen, Key, Search, MoreVertical, ChevronLeft, ChevronRight, RotateCcw, Lock } from 'lucide-react';
 import TokenAccessModal from './components/token-access/TokenAccessModal';
@@ -10,6 +10,9 @@ import { offlineDb } from '../offline/db';
 
 export default function SurveyProductList() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const dashboardView = searchParams.get('view');
+  const viewLabels = { unfinished: 'Belum final', review: 'Siap direview', active: 'Pekerjaan aktif' };
   const [data, setData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -151,15 +154,22 @@ export default function SurveyProductList() {
     if (Number.isNaN(date.getTime())) return value;
     return new Intl.DateTimeFormat('id-ID', {
       day: '2-digit',
-      month: 'long',
+      month: 'short',
       year: 'numeric'
     }).format(date);
   };
 
-  const filteredData = data.filter(item => 
-    (item.no_survey || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
-    (item.lokasi || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const getCompleteness = (value) => Math.max(0, Math.min(100, Number(value) || 0));
+
+  const filteredData = data.filter(item => {
+    const matchesSearch = (item.no_survey || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (item.lokasi || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const status = String(item.status || '').toLowerCase().trim();
+    const matchesView = dashboardView === 'unfinished' ? !['closed', 'selesai', 'completed', 'complited'].includes(status) :
+      dashboardView === 'review' ? ['completed', 'complited'].includes(status) :
+      dashboardView === 'active' ? ['lapangan', 'on progress', 'persiapan', 'open'].includes(status) : true;
+    return matchesSearch && matchesView;
+  });
 
   const paginatedData = limit === 'all' 
     ? filteredData 
@@ -401,43 +411,47 @@ export default function SurveyProductList() {
           </div>
         </div>
 
+        {viewLabels[dashboardView] && <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          <span className="flex-1">Filter Beranda: <strong>{viewLabels[dashboardView]}</strong></span>
+          <button type="button" onClick={() => { setSearchParams({}); setPage(1); }} className="font-semibold text-blue-700 hover:text-blue-900">Tampilkan semua</button>
+        </div>}
+
         {/* Desktop Table View */}
         <div className="hidden md:block bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="overflow-x-auto min-h-[600px]">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-gray-50/80 border-b border-gray-100 text-sm">
-                  <th className="py-4 px-6 font-semibold text-gray-600">No. Survey</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Customer/Client</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Plant / Area *</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Marketing</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Leader Surveyor</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Tanggal</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Status</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Jumlah Item</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Jenis Product</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600 text-center">Kelengkapan</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600 text-center">Action</th>
+                <tr className="bg-gray-50/80 border-b border-gray-100 text-xs uppercase tracking-wide">
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">No. Survey</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Customer / Client</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Plant / Area</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Marketing</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Leader Surveyor</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500 whitespace-nowrap">Tanggal</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Status</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500 text-center whitespace-nowrap">Product</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500 min-w-[120px]">Progress</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {isLoading && (
                   <tr>
-                    <td colSpan="11" className="py-10 text-center text-gray-500">
+                    <td colSpan="10" className="py-10 text-center text-gray-500">
                       Memuat data survey product...
                     </td>
                   </tr>
                 )}
                 {!isLoading && errorMessage && (
                   <tr>
-                    <td colSpan="11" className="py-10 text-center text-red-500">
+                    <td colSpan="10" className="py-10 text-center text-red-500">
                       {errorMessage}
                     </td>
                   </tr>
                 )}
                 {!isLoading && !errorMessage && paginatedData.map((item) => (
                   <tr key={item.id} className="hover:bg-blue-50/30 transition-colors">
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       {isSuperAdmin ? (
                         <button
                           onClick={() => navigate(`/survey-product/${item.id}`)}
@@ -450,47 +464,54 @@ export default function SurveyProductList() {
                         <span className="font-bold text-gray-800">{item.no_survey}</span>
                       )}
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <span className="text-gray-700 font-medium">{item.customer || '-'}</span>
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2">
                         <MapPin className="w-4 h-4 text-gray-400" />
                         <span className="text-gray-700 font-medium">{item.lokasi || '-'}</span>
                       </div>
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <span className="text-gray-700">{item.marketing || '-'}</span>
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <span className="text-gray-700">{item.leader_surveyor || '-'}</span>
                     </td>
-                    <td className="py-4 px-6 text-gray-600">
+                    <td className="py-3.5 px-4 text-gray-600 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-gray-400" />
                         {formatTanggal(item.tanggal)}
                       </div>
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${getStatusColor(item.status)}`}>
                         {item.status || 'Draft'}
                       </span>
                     </td>
-                    <td className="py-4 px-6">
-                      <div className="flex items-center gap-2">
+                    <td className="py-3.5 px-4 text-center">
+                      <div className="inline-flex items-center gap-1.5 text-sm text-gray-700">
                         <Box className="w-4 h-4 text-blue-500" />
-                        <span className="font-semibold text-gray-700">{item.jumlah_item}</span>
+                        <span className="font-semibold">{item.jumlah_item || 0}</span>
+                        <span className="text-gray-400">·</span>
+                        <span>{item.jumlah_jenis_product || 0} jenis</span>
                       </div>
                     </td>
-                    <td className="py-4 px-6">
-                      <span className="font-semibold text-gray-700">{item.jumlah_jenis_product}</span>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-2 min-w-[112px]">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100">
+                          <div
+                            className={`h-full rounded-full ${getCompleteness(item.percent_kelengkapan) >= 80 ? 'bg-green-500' : getCompleteness(item.percent_kelengkapan) >= 50 ? 'bg-amber-400' : 'bg-red-400'}`}
+                            style={{ width: `${getCompleteness(item.percent_kelengkapan)}%` }}
+                          />
+                        </div>
+                        <span className={`text-xs font-bold ${getCompleteness(item.percent_kelengkapan) >= 80 ? 'text-green-600' : getCompleteness(item.percent_kelengkapan) >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
+                          {getCompleteness(item.percent_kelengkapan)}%
+                        </span>
+                      </div>
                     </td>
-                    <td className="py-4 px-6 text-center">
-                      <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold border ${getPercentColor(item.percent_kelengkapan)}`}>
-                        {item.percent_kelengkapan}%
-                      </span>
-                    </td>
-                    <td className="py-4 px-6 text-center relative">
+                    <td className="py-3.5 px-4 text-center relative">
                       {isSuperAdmin ? (
                         <>
                           <button 
@@ -521,7 +542,7 @@ export default function SurveyProductList() {
                 ))}
                 {!isLoading && !errorMessage && paginatedData.length === 0 && (
                   <tr>
-                    <td colSpan="11" className="py-10 text-center text-gray-500">
+                    <td colSpan="10" className="py-10 text-center text-gray-500">
                       Belum ada survey product tersimpan
                     </td>
                   </tr>
