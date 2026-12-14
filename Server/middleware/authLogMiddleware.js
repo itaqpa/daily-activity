@@ -59,7 +59,11 @@ export function createAuthLogMiddleware(pool, jwtSecret) {
       const targetDetail = targetName ? `: ${targetName}` : '';
 
       // Penentuan Modul dan Deskripsi
-      if (url.includes('/api/login')) {
+      if (url.includes('/api/purchasing') || req.body?.purchasing_only === true || url.includes('purchasing_only=true')) {
+        module = 'PURCHASING';
+        action = `PURCHASING ${method}`;
+        description = `Aktivitas modul Purchasing pada ${url}`;
+      } else if (url.includes('/api/login')) {
         module = 'AUTH';
         if (method === 'POST') {
           username = req.body.email || req.body.username || 'Unauthenticated';

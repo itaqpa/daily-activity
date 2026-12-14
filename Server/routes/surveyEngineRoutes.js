@@ -631,6 +631,52 @@ export default function (pool) {
       if (!/^\d+$/.test(id)) {
         return res.status(404).json({ error: 'Survey product tidak ditemukan' });
       }
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS survey_product_lpp_lhp (
+           id SERIAL PRIMARY KEY,
+           survey_id INTEGER UNIQUE NOT NULL REFERENCES survey_product_data(id) ON DELETE CASCADE,
+           engine TEXT,
+           model TEXT,
+           reported TEXT,
+           drawing VARCHAR(50),
+           drawing_ref TEXT,
+           size_change VARCHAR(50),
+           size_note TEXT,
+           condition TEXT,
+           measurement TEXT,
+           utilities TEXT,
+           transport TEXT,
+           risk TEXT,
+           manpower TEXT,
+           duration TEXT,
+           tools TEXT,
+           safety TEXT,
+           working VARCHAR(50),
+           working_note TEXT,
+           homebase TEXT,
+           leader_name TEXT,
+           marketing_sign TEXT,
+           engineer_sign TEXT,
+           admin_k3 TEXT,
+           lpp_date TEXT,
+           prod TEXT,
+           log TEXT,
+           admmkt TEXT,
+           tech_name TEXT,
+           log_name TEXT,
+           adm_name TEXT,
+           mgr_name TEXT,
+           lpp_no VARCHAR(50),
+           lhp_no VARCHAR(50),
+           approval_status VARCHAR(50) DEFAULT 'Draft',
+           is_eligible BOOLEAN DEFAULT FALSE,
+           approved_by TEXT,
+           approved_at TIMESTAMP,
+           approval_notes TEXT,
+           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )`
+      ).catch(() => {});
       const surveyResult = await pool.query(
         `SELECT
            id,
@@ -654,6 +700,47 @@ export default function (pool) {
          WHERE id = $1`,
         [id]
       );
+
+      if (surveyResult.rows.length > 0) {
+        const lppLhpResult = await pool.query(
+          `SELECT * FROM survey_product_lpp_lhp WHERE survey_id = $1`,
+          [id]
+        ).catch(() => ({ rows: [] }));
+        const row = lppLhpResult.rows[0] || {};
+        surveyResult.rows[0].lpp_lhp_data = {
+          engine: row.engine || '',
+          model: row.model || '',
+          reported: row.reported || '',
+          drawing: row.drawing || '',
+          drawingRef: row.drawing_ref || '',
+          sizeChange: row.size_change || '',
+          sizeNote: row.size_note || '',
+          condition: row.condition || '',
+          measurement: row.measurement || '',
+          utilities: row.utilities || '',
+          transport: row.transport || '',
+          risk: row.risk || '',
+          manpower: row.manpower || '',
+          duration: row.duration || '',
+          tools: row.tools || '',
+          safety: row.safety || '',
+          working: row.working || '',
+          workingNote: row.working_note || '',
+          homebase: row.homebase || '',
+          leaderName: row.leader_name || '',
+          marketingSign: row.marketing_sign || '',
+          engineerSign: row.engineer_sign || '',
+          admin: row.admin_k3 || '',
+          lppDate: row.lpp_date || '',
+          prod: row.prod || '',
+          log: row.log || '',
+          admmkt: row.admmkt || '',
+          techName: row.tech_name || '',
+          logName: row.log_name || '',
+          admName: row.adm_name || '',
+          mgrName: row.mgr_name || '',
+        };
+      }
 
       if (surveyResult.rows.length === 0) {
         return res.status(404).json({ error: 'Survey product tidak ditemukan' });
@@ -876,6 +963,127 @@ export default function (pool) {
     } catch (error) {
       console.error('Error deleting survey product:', error);
       res.status(500).json({ error: 'Terjadi kesalahan saat menghapus data' });
+    }
+  });
+
+  router.patch('/product-drafts/:id/lpp-lhp', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const d = req.body?.lpp_lhp_data || {};
+      if (!/^\d+$/.test(id)) {
+        return res.status(404).json({ error: 'Survey product tidak ditemukan' });
+      }
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS survey_product_lpp_lhp (
+           id SERIAL PRIMARY KEY,
+           survey_id INTEGER UNIQUE NOT NULL REFERENCES survey_product_data(id) ON DELETE CASCADE,
+           engine TEXT, model TEXT, reported TEXT, drawing VARCHAR(50), drawing_ref TEXT,
+           size_change VARCHAR(50), size_note TEXT, condition TEXT, measurement TEXT,
+           utilities TEXT, transport TEXT, risk TEXT, manpower TEXT, duration TEXT,
+           tools TEXT, safety TEXT, working VARCHAR(50), working_note TEXT, homebase TEXT,
+           leader_name TEXT, marketing_sign TEXT, engineer_sign TEXT,
+           admin_k3 TEXT, lpp_date TEXT, prod TEXT, log TEXT, admmkt TEXT,
+           tech_name TEXT, log_name TEXT, adm_name TEXT, mgr_name TEXT,
+           lpp_no VARCHAR(50), lhp_no VARCHAR(50),
+           approval_status VARCHAR(50) DEFAULT 'Draft',
+           is_eligible BOOLEAN DEFAULT FALSE,
+           approved_by TEXT, approved_at TIMESTAMP, approval_notes TEXT,
+           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )`
+      ).catch(() => {});
+      await pool.query(
+        `INSERT INTO survey_product_lpp_lhp (
+           survey_id, engine, model, reported, drawing, drawing_ref,
+           size_change, size_note, condition, measurement, utilities,
+           transport, risk, manpower, duration, tools, safety,
+           working, working_note, homebase, leader_name, marketing_sign, engineer_sign,
+           admin_k3, lpp_date, prod, log, admmkt, tech_name, log_name, adm_name, mgr_name
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6,
+           $7, $8, $9, $10, $11,
+           $12, $13, $14, $15, $16, $17,
+           $18, $19, $20, $21, $22, $23,
+           $24, $25, $26, $27, $28, $29, $30, $31, $32
+         )
+         ON CONFLICT (survey_id) DO UPDATE SET
+           engine = EXCLUDED.engine, model = EXCLUDED.model, reported = EXCLUDED.reported,
+           drawing = EXCLUDED.drawing, drawing_ref = EXCLUDED.drawing_ref,
+           size_change = EXCLUDED.size_change, size_note = EXCLUDED.size_note,
+           condition = EXCLUDED.condition, measurement = EXCLUDED.measurement,
+           utilities = EXCLUDED.utilities, transport = EXCLUDED.transport,
+           risk = EXCLUDED.risk, manpower = EXCLUDED.manpower, duration = EXCLUDED.duration,
+           tools = EXCLUDED.tools, safety = EXCLUDED.safety,
+           working = EXCLUDED.working, working_note = EXCLUDED.working_note,
+           homebase = EXCLUDED.homebase, leader_name = EXCLUDED.leader_name,
+           marketing_sign = EXCLUDED.marketing_sign, engineer_sign = EXCLUDED.engineer_sign,
+           admin_k3 = EXCLUDED.admin_k3, lpp_date = EXCLUDED.lpp_date,
+           prod = EXCLUDED.prod, log = EXCLUDED.log, admmkt = EXCLUDED.admmkt,
+           tech_name = EXCLUDED.tech_name, log_name = EXCLUDED.log_name,
+           adm_name = EXCLUDED.adm_name, mgr_name = EXCLUDED.mgr_name,
+           updated_at = CURRENT_TIMESTAMP`,
+        [
+          id, d.engine || '', d.model || '', d.reported || '', d.drawing || '', d.drawingRef || '',
+          d.sizeChange || '', d.sizeNote || '', d.condition || '', d.measurement || '', d.utilities || '',
+          d.transport || '', d.risk || '', d.manpower || '', d.duration || '', d.tools || '', d.safety || '',
+          d.working || '', d.workingNote || '', d.homebase || '', d.leaderName || '', d.marketingSign || '', d.engineerSign || '',
+          d.admin || '', d.lppDate || '', d.prod || '', d.log || '', d.admmkt || '',
+          d.techName || '', d.logName || '', d.admName || '', d.mgrName || '',
+        ]
+      );
+
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS survey_product_lpp_lhp_history (
+           id SERIAL PRIMARY KEY,
+           lpp_lhp_id INTEGER REFERENCES survey_product_lpp_lhp(id) ON DELETE CASCADE,
+           survey_id INTEGER NOT NULL REFERENCES survey_product_data(id) ON DELETE CASCADE,
+           revision_no INTEGER NOT NULL DEFAULT 1,
+           action_type VARCHAR(30) NOT NULL DEFAULT 'update',
+           changed_by TEXT,
+           notes TEXT,
+           data_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+           created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+         )`
+      ).catch(() => {});
+
+      const lppRow = await pool.query('SELECT id FROM survey_product_lpp_lhp WHERE survey_id = $1', [id]);
+      const lppLhpId = lppRow.rows[0]?.id || null;
+      const revRes = await pool.query(
+        'SELECT COALESCE(MAX(revision_no), 0) + 1 AS next_rev FROM survey_product_lpp_lhp_history WHERE survey_id = $1',
+        [id]
+      );
+      const nextRev = revRes.rows[0]?.next_rev || 1;
+      const changedBy = req.user?.name || req.user?.username || req.user?.email || 'System';
+
+      await pool.query(
+        `INSERT INTO survey_product_lpp_lhp_history (
+           lpp_lhp_id, survey_id, revision_no, action_type, changed_by, data_snapshot
+         ) VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+        [lppLhpId, id, nextRev, nextRev === 1 ? 'create' : 'update', changedBy, JSON.stringify(d)]
+      ).catch(() => {});
+
+      res.json({ success: true, lpp_lhp_data: d, revision_no: nextRev });
+    } catch (err) {
+      res.status(500).json({ error: 'Gagal menyimpan data LPP/LHP', details: err.message });
+    }
+  });
+
+  router.get('/product-drafts/:id/lpp-lhp/history', async (req, res) => {
+    try {
+      const { id } = req.params;
+      if (!/^\d+$/.test(id)) {
+        return res.status(404).json({ error: 'Survey product tidak ditemukan' });
+      }
+      const result = await pool.query(
+        `SELECT id, revision_no, action_type, changed_by, notes, data_snapshot, created_at
+         FROM survey_product_lpp_lhp_history
+         WHERE survey_id = $1
+         ORDER BY revision_no DESC, created_at DESC`,
+        [id]
+      ).catch(() => ({ rows: [] }));
+      res.json({ history: result.rows });
+    } catch (err) {
+      res.status(500).json({ error: 'Gagal mengambil riwayat revisi LPP/LHP', details: err.message });
     }
   });
 

@@ -13,7 +13,8 @@ import {
   LogOut,
   ArrowRight,
   ClipboardList,
-  Map
+  Map,
+  ShoppingCart
 } from 'lucide-react';
 
 import { useAuth } from '../context/AuthContext';
@@ -76,6 +77,10 @@ export default function Portal() {
     'industrial_mapping_view'
   ]);
 
+  const hasPurchasingAccess = canAccessModule([
+    'purchasing_view'
+  ]);
+
   const allModules = [
     {
       title: 'Daily Activity Sales',
@@ -116,6 +121,16 @@ export default function Portal() {
       shadowClass: 'shadow-amber-500/20',
       path: '/industrial-mapping',
       hasAccess: hasIndustrialMappingAccess
+    },
+    {
+      title: 'Purchasing Report',
+      description: 'Manajemen pengadaan barang dan jasa',
+      icon: <ShoppingCart className="w-7 h-7 text-purple-600" />,
+      bgClass: 'bg-purple-50/80',
+      borderClass: 'border-purple-100',
+      shadowClass: 'shadow-purple-500/20',
+      path: '/purchasing-dept',
+      hasAccess: hasPurchasingAccess
     }
   ];
 

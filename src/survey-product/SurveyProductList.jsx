@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import MainLayout from '../components/layouts/MainLayout';
-import { Eye, Edit, Trash2, Plus, FileSpreadsheet, MapPin, Calendar, Box, PackageOpen, Key, Search, MoreVertical, ChevronLeft, ChevronRight, RotateCcw, Lock } from 'lucide-react';
+import { Eye, Edit, Trash2, Plus, FileSpreadsheet, MapPin, Calendar, Box, PackageOpen, Key, Search, MoreVertical, ChevronLeft, ChevronRight, RotateCcw, Lock, Home, ClipboardList, CheckCircle2, Grid2X2 } from 'lucide-react';
 import TokenAccessModal from './components/token-access/TokenAccessModal';
 import TokenInputModal from './components/token-access/TokenInputModal';
 import { apiUrl } from '../api';
@@ -371,7 +371,7 @@ export default function SurveyProductList() {
       <div className="flex flex-col gap-6">
         
         {/* Header Section */}
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
+        <div className="mx-2 md:mx-0 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
           <div>
             <h1 className="text-2xl font-extrabold text-gray-800 flex items-center gap-2">
               <PackageOpen className="w-7 h-7 text-blue-600" />
@@ -596,7 +596,7 @@ export default function SurveyProductList() {
         </div>
 
         {/* Mobile Card View */}
-        <div className="md:hidden space-y-4">
+        <div className="md:hidden space-y-4 px-2">
           {isLoading && (
             <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 text-center text-gray-500">
               Memuat data survey product...
@@ -608,31 +608,36 @@ export default function SurveyProductList() {
             </div>
           )}
           {!isLoading && !errorMessage && paginatedData.map((item) => (
-            <div key={item.id} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 relative overflow-visible">
-              <div className="flex justify-between items-start mb-3">
-                <div>
-                  {isSuperAdmin ? (
-                    <button
-                      onClick={() => navigate(`/survey-product/${item.id}`)}
-                      className="font-bold text-blue-600 hover:text-blue-800 hover:underline text-lg text-left"
-                      title="Lihat Detail Survey"
-                    >
-                      {item.no_survey}
-                    </button>
-                  ) : (
-                    <h3 className="font-bold text-gray-800 text-lg">{item.no_survey}</h3>
-                  )}
-                  <div className="flex items-center gap-1.5 text-gray-500 text-xs mt-1">
+            <div key={item.id} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 relative overflow-visible">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 shrink-0 rounded-lg bg-blue-50 flex items-center justify-center">
+                  <PackageOpen className="w-4 h-4 text-blue-600" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {isSuperAdmin ? (
+                      <button
+                        onClick={() => navigate(`/survey-product/${item.id}`)}
+                        className="font-bold text-blue-600 hover:text-blue-800 hover:underline text-base text-left truncate"
+                        title="Lihat Detail Survey"
+                      >
+                        {item.no_survey}
+                      </button>
+                    ) : (
+                      <h3 className="font-bold text-gray-800 text-base truncate">{item.no_survey}</h3>
+                    )}
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${getStatusColor(item.status)}`}>
+                      {item.status || 'Draft'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-gray-400 text-xs mt-1">
                     <Calendar className="w-3 h-3" />
                     {formatTanggal(item.tanggal)}
                   </div>
-                  <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold border mt-2 ${getStatusColor(item.status)}`}>
-                    {item.status || 'Draft'}
-                  </span>
                 </div>
-                <div className="flex items-center gap-2 relative">
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border ${getPercentColor(item.percent_kelengkapan)}`}>
-                    {item.percent_kelengkapan}%
+                <div className="flex items-start gap-1.5 relative shrink-0">
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold border ${getPercentColor(item.percent_kelengkapan)}`}>
+                    {getCompleteness(item.percent_kelengkapan)}%
                   </span>
                   {isSuperAdmin ? (
                     <>
@@ -647,54 +652,32 @@ export default function SurveyProductList() {
                   ) : (
                     <button
                       onClick={(event) => handleSurveyAction(event, item)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
                         isFinalStatus(item.status)
                           ? 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200'
                           : 'bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200'
                       }`}
                     >
-                      <Edit className="w-3.5 h-3.5" /> 
-                      {isFinalStatus(item.status) 
-                        ? 'Lihat Laporan' 
-                        : (['draft', 'open'].includes((item.status || '').toLowerCase()) ? 'Mulai' : 'Lanjutkan')}
+                      <Edit className="w-3.5 h-3.5" />
+                      {isFinalStatus(item.status)
+                        ? 'Lihat'
+                        : (['draft', 'open'].includes((item.status || '').toLowerCase()) ? 'Mulai' : 'Lanjut')}
                     </button>
                   )}
                 </div>
               </div>
-              
-              <div className="flex flex-col gap-2 mb-4 bg-gray-50 p-3 rounded-xl border border-gray-100">
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-gray-500 w-24">Customer:</span>
-                  <span className="text-sm font-medium text-gray-700">{item.customer || '-'}</span>
+              <div className="mt-3 pt-2 border-t border-gray-100 flex items-center divide-x divide-gray-200">
+                <div className="flex items-center gap-1.5 flex-1 text-xs text-gray-600">
+                  <Box className="w-4 h-4 text-blue-500" />
+                  <span>{item.jumlah_item || 0} Item</span>
                 </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-gray-500 w-24">Plant/Area:</span>
-                  <span className="text-sm font-medium text-gray-700">{item.lokasi || '-'}</span>
+                <div className="flex items-center gap-1.5 flex-1 pl-3 text-xs text-gray-600">
+                  <PackageOpen className="w-4 h-4 text-purple-500" />
+                  <span>{item.jumlah_jenis_product || 0} Produk</span>
                 </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-gray-500 w-24">Marketing:</span>
-                  <span className="text-sm font-medium text-gray-700">{item.marketing || '-'}</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-gray-500 w-24">Surveyor:</span>
-                  <span className="text-sm font-medium text-gray-700">{item.leader_surveyor || '-'}</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-blue-50/50 p-3 rounded-xl border border-blue-100/50">
-                  <span className="text-xs text-gray-500 block mb-1">Jml Item</span>
-                  <div className="flex items-center gap-2">
-                    <Box className="w-4 h-4 text-blue-500" />
-                    <span className="font-bold text-gray-800">{item.jumlah_item}</span>
-                  </div>
-                </div>
-                <div className="bg-purple-50/50 p-3 rounded-xl border border-purple-100/50">
-                  <span className="text-xs text-gray-500 block mb-1">Jenis Product</span>
-                  <div className="flex items-center gap-2">
-                    <PackageOpen className="w-4 h-4 text-purple-500" />
-                    <span className="font-bold text-gray-800">{item.jumlah_jenis_product}</span>
-                  </div>
+                <div className="ml-3 w-16 h-5 rounded-full bg-blue-50 overflow-hidden relative">
+                  <div className="absolute inset-y-0 left-0 rounded-full bg-blue-100" style={{ width: `${getCompleteness(item.percent_kelengkapan)}%` }} />
+                  <span className="relative z-10 flex items-center justify-center h-full text-[10px] font-bold text-blue-600">{getCompleteness(item.percent_kelengkapan)}%</span>
                 </div>
               </div>
             </div>
@@ -765,6 +748,25 @@ export default function SurveyProductList() {
         userId={user?.id}
         targetStep={getContinueStep(selectedSurvey?.status)}
       />
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around h-[62px] px-2 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(24,43,73,0.08)]" aria-label="Navigasi mobile">
+        <Link to="/" className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-slate-500 text-[10px] font-bold">
+          <Home className="w-[18px] h-[18px]" />
+          <span>Dashboard</span>
+        </Link>
+        <Link to="/survey-product" className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-blue-600 text-[10px] font-bold">
+          <ClipboardList className="w-[18px] h-[18px]" />
+          <span>Survey</span>
+        </Link>
+        <Link to="/survey-product?view=review" className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-slate-500 text-[10px] font-bold">
+          <CheckCircle2 className="w-[18px] h-[18px]" />
+          <span>Review</span>
+        </Link>
+        <Link to="/portal" className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-slate-500 text-[10px] font-bold">
+          <Grid2X2 className="w-[18px] h-[18px]" />
+          <span>Portal</span>
+        </Link>
+      </nav>
     </MainLayout>
   );
 }

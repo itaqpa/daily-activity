@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { generateLppLhpHTML } from './components/format/ReportLPPLHP';
+import LppLhpFormSection from './components/LppLhpFormSection';
 import {
   ArrowLeft,
   Download,
@@ -474,6 +477,74 @@ export default function SurveyProductShow() {
 
   const stepData = survey?.data || {};
   const lapanganData = survey?.lapangan || {};
+  const { user } = useAuth();
+  const activeRole = (user?.active_jabatan || user?.jabatan || user?.role || '').toLowerCase();
+  const isAdmin = activeRole.includes('admin');
+  const assignedLeaderSurveyors = useMemo(() => {
+    if (Array.isArray(stepData.leader_surveyor) && stepData.leader_surveyor.length > 0) {
+      return stepData.leader_surveyor;
+    }
+    return stepData.leader_surveyor_id ? [{ id: stepData.leader_surveyor_id }] : [];
+  }, [stepData.leader_surveyor, stepData.leader_surveyor_id]);
+  const currentUserId = user?.id ?? user?.user_id ?? user?.userId;
+  const isLeaderSurveyor = currentUserId != null && assignedLeaderSurveyors.some((leader) => {
+    const leaderId = leader?.id ?? leader?.value ?? leader?.user_id ?? leader?.userId;
+    return leaderId != null && String(leaderId) === String(currentUserId);
+  });
+  const canEditLppLhp = isAdmin || isLeaderSurveyor;
+
+  const [lppLhpData, setLppLhpData] = useState({});
+  const [isSavingLppLhp, setIsSavingLppLhp] = useState(false);
+  const [isLppLhpLocked, setIsLppLhpLocked] = useState(false);
+  const [lppLhpModalOpen, setLppLhpModalOpen] = useState(false);
+  const [lppLhpMode, setLppLhpMode] = useState('lhp');
+  const lppLhpIframeRef = useRef(null);
+
+  useEffect(() => {
+    if (survey?.data?.lpp_lhp_data) {
+      setLppLhpData(survey.data.lpp_lhp_data);
+      const hasData = Object.values(survey.data.lpp_lhp_data).some(
+        (v) => v !== null && v !== undefined && String(v).trim() !== ''
+      );
+      if (hasData) {
+        setIsLppLhpLocked(true);
+      }
+    }
+  }, [survey]);
+
+  const handleSaveLppLhp = async (dataOverride = null) => {
+    if (!canEditLppLhp) {
+      alert('Form LPP & LHP hanya dapat diisi oleh Leader Surveyor atau Admin.');
+      return;
+    }
+    const dataToSave = dataOverride || lppLhpData;
+    setIsSavingLppLhp(true);
+    try {
+      const response = await fetch(apiUrl(`survey-engine/product-drafts/${id}/lpp-lhp`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lpp_lhp_data: dataToSave }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Gagal menyimpan data LPP/LHP');
+      setIsLppLhpLocked(true);
+      alert('Data LPP/LHP berhasil disimpan.');
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setIsSavingLppLhp(false);
+    }
+  };
+
+  const lhpKeys = ['drawing', 'sizeChange', 'condition', 'measurement', 'utilities', 'transport', 'risk', 'manpower', 'duration', 'tools', 'safety', 'working', 'homebase'];
+  const lhpFilledCount = lhpKeys.filter((k) => String(lppLhpData[k] || '').trim() !== '').length;
+  const lppKeys = ['admin', 'lppDate', 'prod', 'log', 'admmkt'];
+  const lppFilledCount = lppKeys.filter((k) => String(lppLhpData[k] || '').trim() !== '').length;
+
+  const lppLhpHtml = useMemo(() => {
+    if (!lppLhpModalOpen) return '';
+    return generateLppLhpHTML({ stepData, lppLhpData, mode: lppLhpMode });
+  }, [lppLhpModalOpen, stepData, lppLhpData, lppLhpMode]);
 
   const persiapanItems = useMemo(() => {
     const items = survey?.persiapan?.items || [];
@@ -700,6 +771,7 @@ export default function SurveyProductShow() {
     { id: 'step3', label: 'Lapangan', icon: PackageOpen },
     { id: 'step4', label: 'Resume', icon: BarChart3 },
     { id: 'step5', label: 'Laporan', icon: FileText },
+    { id: 'lpp_lhp', label: 'LPP & LHP', icon: ClipboardCheck },
     { id: 'all', label: 'Semua tahap', icon: ListChecks }
   ];
   const prepRemaining = persiapanItems.length - readyPersiapanCount;
@@ -821,7 +893,19 @@ export default function SurveyProductShow() {
                         <b>{emptyForms.length}</b><span>Form produk dengan progres 0%</span><ChevronRight size={17} />
                       </button>
                     )}
-                    {!prepRemaining && !emptyForms.length && <p className="survey-detail__empty">Tidak ada checklist atau form 0% untuk ditinjau.</p>}
+                    {lhpFilledCount < lhpKeys.length && (
+                      <button type="button" className="survey-detail__task" onClick={() => changeTab('lpp_lhp')}>
+                        <b>{lhpKeys.length - lhpFilledCount}</b><span>Poin LHP belum diisi ({lhpFilledCount}/{lhpKeys.length})</span><ChevronRight size={17} />
+                      </button>
+                    )}
+                    {lppFilledCount === 0 && (
+                      <button type="button" className="survey-detail__task" onClick={() => changeTab('lpp_lhp')}>
+                        <b>LPP</b><span>Form LPP (Admin) belum diisi</span><ChevronRight size={17} />
+                      </button>
+                    )}
+                    {!prepRemaining && !emptyForms.length && lhpFilledCount === lhpKeys.length && lppFilledCount > 0 && (
+                      <p className="survey-detail__empty">Tidak ada checklist, form 0%, atau LPP/LHP yang perlu ditinjau.</p>
+                    )}
                   </section>
                   <section className="survey-detail__panel">
                     <div className="survey-detail__panel-heading">
@@ -1695,7 +1779,7 @@ export default function SurveyProductShow() {
                 </div>
 
                 {/* Container Iframe Laporan (Responsive Height on Mobile) */}
-                <div className="relative h-[480px] sm:h-[640px] md:h-[780px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50/50 shadow-inner">
+                <div className="relative h-[520px] sm:h-[680px] md:h-[820px] w-full overflow-hidden rounded-xl border border-[#cdd5df] bg-[#e8edf2] shadow-inner">
                   <iframe
                     srcDoc={reportHtml}
                     className="h-full w-full border-0 bg-white"
@@ -1703,6 +1787,20 @@ export default function SurveyProductShow() {
                   />
                 </div>
               </section>
+            )}
+
+            {(activeTab === 'all' || activeTab === 'lpp_lhp') && canEditLppLhp && (
+              <LppLhpFormSection
+                stepData={stepData}
+                lppLhpData={lppLhpData}
+                onChange={setLppLhpData}
+                onSave={handleSaveLppLhp}
+                onOpenPrint={() => setLppLhpModalOpen(true)}
+                isAdmin={isAdmin}
+                isSaving={isSavingLppLhp}
+                isLocked={isLppLhpLocked}
+                onUnlock={() => setIsLppLhpLocked(false)}
+              />
             )}
 
           </div>
@@ -1797,6 +1895,51 @@ export default function SurveyProductShow() {
                   }
                   className="w-full h-full bg-white rounded-lg sm:rounded-xl shadow-xs border border-slate-200"
                   title="Document Preview Modal"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+        {/* Modal Cetak LPP & LHP */}
+        {lppLhpModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-2 sm:p-4 md:p-6">
+            <div className="w-full max-w-5xl h-[92dvh] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+              <div className="px-4 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold">Pratinjau & Cetak LPP / LHP (A4)</h3>
+                  <p className="text-[11px] text-slate-300">PNM/A01/F03-A-Rev.2 &amp; PNM/A01/F04-A-Rev.2</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={lppLhpMode}
+                    onChange={(e) => setLppLhpMode(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs font-semibold bg-slate-800 text-white border border-slate-700 rounded-lg"
+                  >
+                    <option value="lhp">LHP (2 Halaman)</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => lppLhpIframeRef.current?.contentWindow?.print()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Cetak / Simpan PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLppLhpModalOpen(false)}
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 bg-slate-100 p-2 sm:p-4 overflow-hidden">
+                <iframe
+                  ref={lppLhpIframeRef}
+                  srcDoc={lppLhpHtml}
+                  className="w-full h-full bg-white rounded-xl border border-slate-200"
+                  title="Preview LPP LHP"
                 />
               </div>
             </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, ArrowRight, CalendarDays, CheckCircle2, ClipboardList, Clock3, TriangleAlert } from 'lucide-react';
+import { Activity, ArrowRight, CalendarDays, CheckCircle2, ClipboardList, Clock3, Grid2X2, Home, TriangleAlert } from 'lucide-react';
 import MainLayout from '../components/layouts/MainLayout';
 import { useAuth } from '../context/AuthContext';
 import { apiUrl } from '../api';
@@ -76,7 +76,6 @@ export default function SurveyProductHome() {
   const achievement = stats.totalItems ? Math.round(stats.completedItems / stats.totalItems * 100) : 0;
   return <MainLayout>
     <div className="survey-home">
-      {canView && <Link className="survey-home__mobile-action" to="/survey-product">Buka daftar Survey <ArrowRight size={17} /></Link>}
       {offline && <p className="survey-home__notice">Mode offline: menampilkan data terakhir yang tersimpan untuk akun dan scope ini.</p>}
       {error && <p className="survey-home__notice" role="alert">{error}</p>}
       {!canView ? <div className="survey-home__empty">Ringkasan survey memerlukan izin Survey Product.</div> : <>
@@ -90,6 +89,12 @@ export default function SurveyProductHome() {
           <section className="survey-home__card survey-home__attention"><h2>{isTeamView ? 'Prioritas tim' : 'Prioritas saya'}</h2><p>{isTeamView ? 'Pantau survey yang membutuhkan tindak lanjut' : 'Lanjutkan pekerjaan survey Anda'}</p><div className="survey-home__attention-list"><Link to="/survey-product?view=unfinished"><TriangleAlert size={18} /><span><strong>Belum final</strong><small>{stats.other} survey perlu ditindaklanjuti</small></span><ArrowRight size={17} /></Link><Link to="/survey-product?view=review"><CheckCircle2 size={18} /><span><strong>{isTeamView ? 'Menunggu review' : 'Siap direview'}</strong><small>{stats.review} survey selesai diisi</small></span><ArrowRight size={17} /></Link><Link to="/survey-product"><CalendarDays size={18} /><span><strong>Jadwal survey</strong><small>Lihat rencana pada daftar survey</small></span><ArrowRight size={17} /></Link><Link to="/survey-product?view=active"><Clock3 size={18} /><span><strong>Pekerjaan aktif</strong><small>{stats.active} survey berlangsung</small></span><ArrowRight size={17} /></Link></div></section>
         </div>
       </>}
+      <nav className="survey-home__bottom-nav" aria-label="Navigasi mobile">
+        <Link to="/" className="is-active"><Home size={18} /><span>Dashboard</span></Link>
+        {canView && <Link to="/survey-product"><ClipboardList size={18} /><span>Survey</span></Link>}
+        {canView && <Link to="/survey-product?view=review"><CheckCircle2 size={18} /><span>Review</span></Link>}
+        <Link to="/portal"><Grid2X2 size={18} /><span>Portal</span></Link>
+      </nav>
     </div>
   </MainLayout>;
 }

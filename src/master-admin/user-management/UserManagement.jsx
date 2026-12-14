@@ -4,8 +4,11 @@ import { Edit2, Trash2, UserPlus, CheckCircle, XCircle, Download, UploadCloud, X
 import { apiUrl } from '../../api';
 import FormUserManagement from './components/FormUserManagement';
 import Papa from 'papaparse';
+import PurchasingLayout from '../../purchasing-dept/layout/PurchasingLayout';
 
-export default function UserManagement() {
+const PURCHASING_ROLES = ['Staff', 'Admin Staff', 'Leader', 'SPV', 'Manager'];
+
+export default function UserManagement({ purchasingOnly = false, noLayout = false }) {
   const [users, setUsers] = useState([]);
   const [divisis, setDivisis] = useState([]);
   const [jabatans, setJabatans] = useState([]);
@@ -76,10 +79,10 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
 
   const fetchUsers = async () => {
     try {
-      const response = await fetch(apiUrl('/users'));
+      const response = await fetch(apiUrl(purchasingOnly ? '/users?department=Purchasing' : '/users'));
       if (response.ok) {
         const data = await response.json();
-        setUsers(data);
+        setUsers(purchasingOnly ? data.filter((user) => /purchasing/i.test(user.nama_divisi || '')) : data);
       }
     } catch (error) {
       console.error('Error fetching users:', error);
@@ -89,14 +92,20 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
   const fetchDivisis = async () => {
     try {
       const response = await fetch(apiUrl('/divisis'));
-      if (response.ok) setDivisis(await response.json());
+      if (response.ok) {
+        const data = await response.json();
+        setDivisis(purchasingOnly ? data.filter((divisi) => /purchasing/i.test(divisi.nama_divisi || '')) : data);
+      }
     } catch (error) { console.error(error); }
   };
 
   const fetchJabatans = async () => {
     try {
       const response = await fetch(apiUrl('/jabatans'));
-      if (response.ok) setJabatans(await response.json());
+      if (response.ok) {
+        const data = await response.json();
+        setJabatans(purchasingOnly ? data.filter((jabatan) => PURCHASING_ROLES.some((role) => role.toLowerCase() === (jabatan.nama_jabatan || '').toLowerCase())) : data);
+      }
     } catch (error) { console.error(error); }
   };
 
@@ -128,7 +137,7 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(purchasingOnly ? { ...formData, purchasing_only: true } : formData)
       });
 
       if (response.ok) {
@@ -164,7 +173,7 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
   const handleDelete = async (id) => {
     if (window.confirm('Yakin ingin menghapus user ini?')) {
       try {
-        const response = await fetch(apiUrl(`/users/${id}`), {
+        const response = await fetch(apiUrl(`/users/${id}${purchasingOnly ? '?purchasing_only=true' : ''}`), {
           method: 'DELETE'
         });
         if (response.ok) {
@@ -183,7 +192,7 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
       const response = await fetch(apiUrl(`/users/${id}/toggle-status`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_active: !currentStatus })
+        body: JSON.stringify({ is_active: !currentStatus, ...(purchasingOnly ? { purchasing_only: true } : {}) })
       });
       if (response.ok) {
         fetchUsers();
@@ -197,8 +206,8 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
     setIsModalOpen(true);
   };
 
-  return (
-    <MainLayout>
+  const content = (
+    <>
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
         <div>
           <h2 className="text-2xl font-bold text-gray-800">User Management</h2>
@@ -453,7 +462,8 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
                               divisi_id: row['ID Divisi'] || row['ID Divisi (1:Sales, 4:Management, 9:Engineering)'] || null,
                               jabatan_id: row['ID Jabatan'] || row['ID Jabatan (1:Super Admin, 2:Manager, 3:Spv, 4:Leader, 5:Staff, 27:Admin)'] || null,
                               additional_roles: [],
-                              is_active: row['Status Aktif (1/0)'] === '1' || row['Status Aktif (1/0)'] === 1
+                              is_active: row['Status Aktif (1/0)'] === '1' || row['Status Aktif (1/0)'] === 1,
+                              ...(purchasingOnly ? { purchasing_only: true } : {})
                             };
                             
                             await fetch(apiUrl('/users'), {
@@ -505,6 +515,8 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
         />
       )}
 
-    </MainLayout>
+    </>
   );
+
+  return noLayout ? content : purchasingOnly ? <PurchasingLayout>{content}</PurchasingLayout> : <MainLayout>{content}</MainLayout>;
 }

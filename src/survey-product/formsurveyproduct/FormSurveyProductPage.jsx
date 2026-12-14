@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, ChevronRight, Download, FileText } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Download, FileText, LockKeyhole } from 'lucide-react';
 import { apiUrl } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import Swal from 'sweetalert2';
@@ -710,6 +710,17 @@ export default function FormSurveyProductPage() {
         </div>
 
         <div className="max-w-5xl mx-auto px-3 sm:px-6 lg:px-8">
+        {isReadonlyClosed && (
+          <div className="mb-4 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-emerald-900 shadow-sm">
+            <div className="mt-0.5 rounded-full bg-emerald-600 p-1 text-white">
+              <Check className="h-3.5 w-3.5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold">Mode baca saja</p>
+              <p className="mt-0.5 text-xs text-emerald-700">Survey ini sudah selesai dan terkunci. Hanya admin yang dapat mengubah datanya.</p>
+            </div>
+          </div>
+        )}
         {/* Progress Bar / Steps (Mobile-Friendly Compact Stepper) */}
         <div className="mb-4 sm:mb-8 rounded-xl sm:rounded-2xl border border-gray-100 bg-white px-3 py-4 sm:px-12 sm:py-8 shadow-xs sm:shadow-sm">
           {/* Mobile Step Pills / Indicators */}
@@ -809,10 +820,9 @@ export default function FormSurveyProductPage() {
           ) : (
             <div className={`${!hasAccessForStep(currentStep) && !isReadonlyClosed ? 'pointer-events-none opacity-80' : ''} relative`}>
               {!hasAccessForStep(currentStep) && currentStep !== 5 && !isReadonlyClosed && (
-                <div className="absolute top-0 left-0 w-full h-full flex items-start justify-center pt-8 z-50">
-                  <div className="px-4 py-2 rounded-lg shadow border font-medium text-sm bg-white border-red-200 text-red-600">
-                    Anda tidak memiliki akses untuk mengubah bagian ini.
-                  </div>
+                <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  <LockKeyhole className="h-4 w-4 shrink-0" />
+                  <span>Bagian ini hanya dapat diubah oleh admin. Anda dapat melihat datanya.</span>
                 </div>
               )}
               {renderStepContent()}
