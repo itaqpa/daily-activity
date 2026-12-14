@@ -215,13 +215,14 @@ export const generatePreviewHTML = (stepData, lapanganData, filterProductCode = 
           --body: 'Barlow', system-ui, sans-serif;
           --cond: 'Barlow Condensed', 'Arial Narrow', sans-serif;
         }
-        body {
-          margin: 0;
-          background: #fff; 
-          zoom: ${scale};
-        }
         /* Inject original template CSS */
         ${cssContent}
+        body {
+          margin: 0;
+          background: #e8edf2 !important;
+          padding: 16px 0;
+          zoom: ${scale};
+        }
         .rpt {
           width: 794px; /* A4 width */
           min-height: 100vh;
@@ -229,9 +230,10 @@ export const generatePreviewHTML = (stepData, lapanganData, filterProductCode = 
           background: #fff;
           padding: 10mm;
           box-sizing: border-box;
+          box-shadow: 0 4px 20px #18283c24;
         }
         @media print {
-          body { zoom: 1 !important; }
+          body { zoom: 1 !important; background: #fff !important; padding: 0 !important; }
           .rpt { width: 100%; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
           .noprint { display: none !important; }
         }

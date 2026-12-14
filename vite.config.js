@@ -8,6 +8,7 @@ const apiProxyTarget = process.env.VITE_PROXY_TARGET || 'http://localhost:8400'
 // https://vite.dev/config/
 export default defineConfig({
   server: {
+    host: true,
     proxy: {
       '/api': {
         target: apiProxyTarget,

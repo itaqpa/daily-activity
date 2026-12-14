@@ -1,5 +1,6 @@
 import express from 'express';
 import bcrypt from 'bcrypt';
+import { logActivity } from './activityLogsRoutes.js';
 
 export default function userRoutes(pool) {
   const router = express.Router();
@@ -7,6 +8,7 @@ export default function userRoutes(pool) {
   // GET /api/users
   router.get('/', async (req, res) => {
     try {
+      const purchasingOnly = String(req.query.department || '').toLowerCase() === 'purchasing';
       const result = await pool.query(`
         SELECT u.id, u.name, u.username, u.email, u.is_active, 
                u.divisi_id, u.jabatan_id, 
@@ -26,6 +28,7 @@ export default function userRoutes(pool) {
         LEFT JOIN divisis d ON u.divisi_id = d.id
         LEFT JOIN jabatans j ON u.jabatan_id = j.id
         WHERE u.deleted_at IS NULL
+          ${purchasingOnly ? "AND LOWER(d.nama_divisi) = 'purchasing'" : ''}
         ORDER BY u.id ASC
       `);
       res.json(result.rows);
@@ -55,9 +58,16 @@ export default function userRoutes(pool) {
 
   // POST /api/users
   router.post('/', async (req, res) => {
-    const { name, username, email, password, is_active, divisi_id, jabatan_id, additional_roles, permissions } = req.body;
+    const { name, username, email, password, is_active, divisi_id, jabatan_id, additional_roles, permissions, purchasing_only } = req.body;
     const client = await pool.connect();
     try {
+      if (purchasing_only) {
+        const check = await client.query(`SELECT d.nama_divisi, j.nama_jabatan FROM divisis d, jabatans j WHERE d.id = $1 AND j.id = $2`, [divisi_id, jabatan_id]);
+        const row = check.rows[0];
+        if (!row || row.nama_divisi.toLowerCase() !== 'purchasing' || !['staff', 'admin staff', 'leader', 'spv', 'manager'].includes(row.nama_jabatan.toLowerCase())) {
+          return res.status(400).json({ error: 'User Purchasing wajib memakai departemen Purchasing dan role Staff, Admin Staff, Leader, SPV, atau Manager.' });
+        }
+      }
       const hashedPassword = await bcrypt.hash(password, 10);
       await client.query('BEGIN');
       const result = await client.query(
@@ -78,6 +88,9 @@ export default function userRoutes(pool) {
       await syncPermissions(client, newUser.id, permissions);
 
       await client.query('COMMIT');
+      if (purchasing_only) {
+        await logActivity(req.user?.id || null, 'CREATE', 'PURCHASING_USER', newUser.id, `Menambahkan user Purchasing: ${newUser.name}`, { department: 'Purchasing', role_id: jabatan_id });
+      }
       res.status(201).json(newUser);
     } catch (err) {
       await client.query('ROLLBACK');
@@ -90,9 +103,16 @@ export default function userRoutes(pool) {
   // PUT /api/users/:id
   router.put('/:id', async (req, res) => {
     const { id } = req.params;
-    const { name, username, email, password, is_active, divisi_id, jabatan_id, additional_roles, permissions } = req.body;
+    const { name, username, email, password, is_active, divisi_id, jabatan_id, additional_roles, permissions, purchasing_only } = req.body;
     const client = await pool.connect();
     try {
+      if (purchasing_only) {
+        const check = await client.query(`SELECT d.nama_divisi, j.nama_jabatan FROM divisis d, jabatans j WHERE d.id = $1 AND j.id = $2`, [divisi_id, jabatan_id]);
+        const row = check.rows[0];
+        if (!row || row.nama_divisi.toLowerCase() !== 'purchasing' || !['staff', 'admin staff', 'leader', 'spv', 'manager'].includes(row.nama_jabatan.toLowerCase())) {
+          return res.status(400).json({ error: 'User Purchasing wajib memakai departemen Purchasing dan role Staff, Admin Staff, Leader, SPV, atau Manager.' });
+        }
+      }
       await client.query('BEGIN');
       let queryText = 'UPDATE users SET name=$1, username=$2, email=$3, is_active=$4, divisi_id=$5, jabatan_id=$6 WHERE id=$7 RETURNING *';
       let values = [name, username, email, is_active, divisi_id || null, jabatan_id || null, id];
@@ -119,6 +139,9 @@ export default function userRoutes(pool) {
       await syncPermissions(client, id, permissions);
 
       await client.query('COMMIT');
+      if (purchasing_only) {
+        await logActivity(req.user?.id || null, 'UPDATE', 'PURCHASING_USER', id, `Memperbarui user Purchasing: ${name}`, { department: 'Purchasing', role_id: jabatan_id });
+      }
       res.json(updatedUser);
     } catch (err) {
       await client.query('ROLLBACK');
@@ -132,7 +155,9 @@ export default function userRoutes(pool) {
   router.delete('/:id', async (req, res) => {
     const { id } = req.params;
     try {
+      const purchasingOnly = String(req.query.purchasing_only || '').toLowerCase() === 'true';
       await pool.query('UPDATE users SET deleted_at = CURRENT_TIMESTAMP WHERE id = $1', [id]);
+      if (purchasingOnly) await logActivity(req.user?.id || null, 'DELETE', 'PURCHASING_USER', id, `Menghapus user Purchasing #${id}`, { department: 'Purchasing' });
       res.json({ message: 'User deleted (soft)' });
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -142,9 +167,10 @@ export default function userRoutes(pool) {
   // PUT /api/users/:id/toggle-status
   router.put('/:id/toggle-status', async (req, res) => {
     const { id } = req.params;
-    const { is_active } = req.body;
+    const { is_active, purchasing_only } = req.body;
     try {
       const result = await pool.query('UPDATE users SET is_active = $1 WHERE id = $2 RETURNING *', [is_active, id]);
+      if (purchasing_only) await logActivity(req.user?.id || null, 'STATUS_CHANGE', 'PURCHASING_USER', id, `Mengubah status user Purchasing #${id} menjadi ${is_active ? 'Aktif' : 'Non-aktif'}`, { department: 'Purchasing', is_active });
       res.json(result.rows[0]);
     } catch (err) {
       res.status(500).json({ error: err.message });

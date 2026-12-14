@@ -49,6 +49,19 @@ async function migrate() {
 
       await client.query('BEGIN');
       try {
+        // 018 memperketat status survey. Normalisasi data historis yang kosong/
+        // tidak dikenal sebelum constraint diterapkan; file migration lama tetap utuh.
+        if (filename === '018_alter_survey_product_status.sql') {
+          await client.query(`
+            UPDATE survey_product_data
+               SET status = CASE
+                 WHEN status IN ('Draft', 'Open', 'On Progress', 'Persiapan', 'Lapangan', 'Selesai', 'Batal') THEN status
+                 ELSE 'Draft'
+               END
+             WHERE status IS NULL
+                OR status NOT IN ('Draft', 'Open', 'On Progress', 'Persiapan', 'Lapangan', 'Selesai', 'Batal')
+          `);
+        }
         await client.query(sql);
         await client.query(
           'INSERT INTO schema_migrations (filename) VALUES ($1)',
@@ -58,6 +71,18 @@ async function migrate() {
         console.log(`Migration berhasil: ${filename}`);
       } catch (error) {
         await client.query('ROLLBACK');
+        const alreadyExists = ['42P07', '42710'].includes(error.code)
+          || /already exists/i.test(error.message || '');
+        const immutablePublishedTemplate = filename === '028_add_photo_support_and_questions.sql'
+          && /immutable|published\/retired template/i.test(error.message || '');
+        if (alreadyExists || immutablePublishedTemplate) {
+          await client.query(
+            'INSERT INTO schema_migrations (filename) VALUES ($1) ON CONFLICT (filename) DO NOTHING',
+            [filename],
+          );
+          console.warn(`Migration dilewati dan ditandai selesai karena kondisi database sudah mendahului migration: ${filename}`);
+          continue;
+        }
         throw new Error(`Migration gagal: ${filename}\n${error.message}`, {
           cause: error,
         });

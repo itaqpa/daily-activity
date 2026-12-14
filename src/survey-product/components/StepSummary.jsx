@@ -4,6 +4,9 @@ import { PRODUCT_LIST } from './StepData';
 import { fetchSurveyProducts } from '../utils/surveyProductHelper';
 import { exportToPDF, generatePreviewHTML } from '../utils/pdfExport';
 
+import LppLhpFormSection from './LppLhpFormSection';
+
+
 const formatDate = (value) => {
   if (!value) return '-';
   return value;
@@ -21,7 +24,18 @@ const countPhotos = (products) => products.reduce((total, product) => {
   }, 0);
 }, 0);
 
-export default function StepSummary({ stepData = {}, lapanganData = {}, onChange, readOnly = false }) {
+export default function StepSummary({
+  stepData = {},
+  lapanganData = {},
+  onChange,
+  readOnly = false,
+  lppLhpData = {},
+  onLppLhpChange,
+  onSaveLppLhp,
+  onOpenLppLhpPrint,
+  isAdmin = false,
+  isSavingLppLhp = false,
+}) {
   const [availableProducts, setAvailableProducts] = useState(PRODUCT_LIST);
 
   useEffect(() => {
@@ -134,6 +148,19 @@ export default function StepSummary({ stepData = {}, lapanganData = {}, onChange
           </div>
         </div>
       )}
+      <LppLhpFormSection
+        stepData={stepData}
+        lppLhpData={lppLhpData}
+        onChange={onLppLhpChange}
+        onSave={onSaveLppLhp}
+        onOpenPrint={onOpenLppLhpPrint}
+        isAdmin={isAdmin}
+        isSaving={isSavingLppLhp}
+        readOnly={readOnly}
+        hideHeader={true}
+        hideSignature={true}
+        hideLpp={true}
+      />
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 md:p-6 shadow-sm">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">

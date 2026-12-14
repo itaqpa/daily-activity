@@ -37,6 +37,19 @@ import DataManpower from './master-admin/DataManpower';
 import UserManagement from './master-admin/user-management/UserManagement';
 import SurveyQuestionPage from './master-admin/survey-question/SurveyQuestionPage';
 import IndustrialMappingPage from './industrial-mapping/IndustrialMappingPage';
+import PurchasingHome from './purchasing-dept/PurchasingHome';
+import PurchasingPlaceholder from './purchasing-dept/PurchasingPlaceholder';
+import PurchasingDataPo from './purchasing-dept/PurchasingDataPo';
+import PurchasingDocumentPo from './purchasing-dept/PurchasingDocumentPo';
+import PurchasingVendorDirectory from './purchasing-dept/PurchasingVendorDirectory';
+import PurchasingSeleksiVendor from './purchasing-dept/PurchasingSeleksiVendor';
+import PurchasingKlaimVendor from './purchasing-dept/PurchasingKlaimVendor';
+import PurchasingKunjunganVendor from './purchasing-dept/PurchasingKunjunganVendor';
+import PurchasingRegisterSmap from './purchasing-dept/PurchasingRegisterSmap';
+import PurchasingRegisterSml from './purchasing-dept/PurchasingRegisterSml';
+import PurchasingRencanaEvaluasi from './purchasing-dept/PurchasingRencanaEvaluasi';
+import PurchasingLaporanBulanan from './purchasing-dept/PurchasingLaporanBulanan';
+import PurchasingUserManagement from './purchasing-dept/PurchasingUserManagement';
 
 
 import CatatAktivitas from './marketing/pages/activities/CatatAktivitas';
@@ -58,6 +71,7 @@ import StandaloneAddCost from './install-project/pages/StandaloneAddCost';
 import SurveyProductList from './survey-product/SurveyProductList';
 import SurveyProductShow from './survey-product/SurveyProductShow';
 import SurveyProductReports from './survey-product/SurveyProductReports';
+import SurveyProductHome from './survey-product/SurveyProductHome';
 import DataSurveyor from './master-admin/surveyor/DataSurveyor';
 import FormSurveyProductPage from './survey-product/formsurveyproduct/FormSurveyProductPage';
 
@@ -135,6 +149,7 @@ function App() {
           <Route path="/survey-product" element={<ProtectedRoute />}>
             <Route element={<ModuleGuard requiredPermissions={['survey_product_view', 'surveyor_view']} />}>
               <Route index element={<SurveyProductList />} />
+              <Route path="home" element={<SurveyProductHome />} />
               <Route path="create" element={<FormSurveyProductPage />} />
               <Route path="reports" element={<SurveyProductReports />} />
               <Route path="master-data/surveyor" element={<DataSurveyor />} />
@@ -145,6 +160,29 @@ function App() {
           <Route path="/industrial-mapping" element={<ProtectedRoute />}>
             <Route element={<ModuleGuard requiredPermissions={['industrial_mapping_view']} />}>
               <Route index element={<IndustrialMappingPage />} />
+            </Route>
+          </Route>
+
+          <Route path="/purchasing-dept" element={<ProtectedRoute />}>
+            <Route element={<ModuleGuard requiredPermissions={['purchasing_view']} />}>
+              <Route index element={<PurchasingHome />} />
+              <Route path="purchasing/data-po" element={<PurchasingDataPo />} />
+              <Route path="purchasing/document-po" element={<PurchasingDocumentPo />} />
+              <Route path="purchasing/seleksi-vendor" element={<PurchasingSeleksiVendor />} />
+              <Route path="purchasing/klaim-vendor" element={<PurchasingKlaimVendor />} />
+              <Route path="vendor-management/vendor-directory" element={<PurchasingVendorDirectory />} />
+              <Route path="vendor-management/register-smap" element={<PurchasingRegisterSmap />} />
+              <Route path="vendor-management/register-sml" element={<PurchasingRegisterSml />} />
+              <Route path="vendor-development/kunjungan-vendor" element={<PurchasingKunjunganVendor />} />
+              <Route path="vendor-development/rencana-evaluasi" element={<PurchasingRencanaEvaluasi />} />
+              <Route path="vendor-development/penilaian-vendor" element={<PurchasingPlaceholder />} />
+              <Route path="vendor-development/laporan-evaluasi" element={<PurchasingPlaceholder />} />
+              <Route path="vendor-development/payment-tempo" element={<PurchasingPlaceholder />} />
+              <Route path="vendor-development/program-vendor-ppn" element={<PurchasingPlaceholder />} />
+              <Route path="laporan-kpi/laporan-bulanan" element={<PurchasingLaporanBulanan />} />
+              <Route path="laporan-kpi/kpi-activity-plan" element={<PurchasingPlaceholder />} />
+              <Route path="user-management" element={<PurchasingUserManagement />} />
+              <Route path="pengaturan" element={<PurchasingPlaceholder />} />
             </Route>
           </Route>
 

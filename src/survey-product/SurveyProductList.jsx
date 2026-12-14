@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import MainLayout from '../components/layouts/MainLayout';
-import { Eye, Edit, Trash2, Plus, FileSpreadsheet, MapPin, Calendar, Box, PackageOpen, Key, Search, MoreVertical, ChevronLeft, ChevronRight, RotateCcw, Lock } from 'lucide-react';
+import { Eye, Edit, Trash2, Plus, FileSpreadsheet, MapPin, Calendar, Box, PackageOpen, Key, Search, MoreVertical, ChevronLeft, ChevronRight, RotateCcw, Lock, Home, ClipboardList, CheckCircle2, Grid2X2 } from 'lucide-react';
 import TokenAccessModal from './components/token-access/TokenAccessModal';
 import TokenInputModal from './components/token-access/TokenInputModal';
 import { apiUrl } from '../api';
@@ -10,6 +10,9 @@ import { offlineDb } from '../offline/db';
 
 export default function SurveyProductList() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const dashboardView = searchParams.get('view');
+  const viewLabels = { unfinished: 'Belum final', review: 'Siap direview', active: 'Pekerjaan aktif' };
   const [data, setData] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -151,15 +154,22 @@ export default function SurveyProductList() {
     if (Number.isNaN(date.getTime())) return value;
     return new Intl.DateTimeFormat('id-ID', {
       day: '2-digit',
-      month: 'long',
+      month: 'short',
       year: 'numeric'
     }).format(date);
   };
 
-  const filteredData = data.filter(item => 
-    (item.no_survey || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
-    (item.lokasi || '').toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const getCompleteness = (value) => Math.max(0, Math.min(100, Number(value) || 0));
+
+  const filteredData = data.filter(item => {
+    const matchesSearch = (item.no_survey || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (item.lokasi || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const status = String(item.status || '').toLowerCase().trim();
+    const matchesView = dashboardView === 'unfinished' ? !['closed', 'selesai', 'completed', 'complited'].includes(status) :
+      dashboardView === 'review' ? ['completed', 'complited'].includes(status) :
+      dashboardView === 'active' ? ['lapangan', 'on progress', 'persiapan', 'open'].includes(status) : true;
+    return matchesSearch && matchesView;
+  });
 
   const paginatedData = limit === 'all' 
     ? filteredData 
@@ -361,7 +371,7 @@ export default function SurveyProductList() {
       <div className="flex flex-col gap-6">
         
         {/* Header Section */}
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
+        <div className="mx-2 md:mx-0 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
           <div>
             <h1 className="text-2xl font-extrabold text-gray-800 flex items-center gap-2">
               <PackageOpen className="w-7 h-7 text-blue-600" />
@@ -401,43 +411,47 @@ export default function SurveyProductList() {
           </div>
         </div>
 
+        {viewLabels[dashboardView] && <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          <span className="flex-1">Filter Beranda: <strong>{viewLabels[dashboardView]}</strong></span>
+          <button type="button" onClick={() => { setSearchParams({}); setPage(1); }} className="font-semibold text-blue-700 hover:text-blue-900">Tampilkan semua</button>
+        </div>}
+
         {/* Desktop Table View */}
         <div className="hidden md:block bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="overflow-x-auto min-h-[600px]">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-gray-50/80 border-b border-gray-100 text-sm">
-                  <th className="py-4 px-6 font-semibold text-gray-600">No. Survey</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Customer/Client</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Plant / Area *</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Marketing</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Leader Surveyor</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Tanggal</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Status</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Jumlah Item</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600">Jenis Product</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600 text-center">Kelengkapan</th>
-                  <th className="py-4 px-6 font-semibold text-gray-600 text-center">Action</th>
+                <tr className="bg-gray-50/80 border-b border-gray-100 text-xs uppercase tracking-wide">
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">No. Survey</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Customer / Client</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Plant / Area</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Marketing</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Leader Surveyor</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500 whitespace-nowrap">Tanggal</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500">Status</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500 text-center whitespace-nowrap">Product</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500 min-w-[120px]">Progress</th>
+                  <th className="py-3.5 px-4 font-semibold text-gray-500 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {isLoading && (
                   <tr>
-                    <td colSpan="11" className="py-10 text-center text-gray-500">
+                    <td colSpan="10" className="py-10 text-center text-gray-500">
                       Memuat data survey product...
                     </td>
                   </tr>
                 )}
                 {!isLoading && errorMessage && (
                   <tr>
-                    <td colSpan="11" className="py-10 text-center text-red-500">
+                    <td colSpan="10" className="py-10 text-center text-red-500">
                       {errorMessage}
                     </td>
                   </tr>
                 )}
                 {!isLoading && !errorMessage && paginatedData.map((item) => (
                   <tr key={item.id} className="hover:bg-blue-50/30 transition-colors">
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       {isSuperAdmin ? (
                         <button
                           onClick={() => navigate(`/survey-product/${item.id}`)}
@@ -450,47 +464,54 @@ export default function SurveyProductList() {
                         <span className="font-bold text-gray-800">{item.no_survey}</span>
                       )}
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <span className="text-gray-700 font-medium">{item.customer || '-'}</span>
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2">
                         <MapPin className="w-4 h-4 text-gray-400" />
                         <span className="text-gray-700 font-medium">{item.lokasi || '-'}</span>
                       </div>
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <span className="text-gray-700">{item.marketing || '-'}</span>
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <span className="text-gray-700">{item.leader_surveyor || '-'}</span>
                     </td>
-                    <td className="py-4 px-6 text-gray-600">
+                    <td className="py-3.5 px-4 text-gray-600 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-gray-400" />
                         {formatTanggal(item.tanggal)}
                       </div>
                     </td>
-                    <td className="py-4 px-6">
+                    <td className="py-3.5 px-4">
                       <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${getStatusColor(item.status)}`}>
                         {item.status || 'Draft'}
                       </span>
                     </td>
-                    <td className="py-4 px-6">
-                      <div className="flex items-center gap-2">
+                    <td className="py-3.5 px-4 text-center">
+                      <div className="inline-flex items-center gap-1.5 text-sm text-gray-700">
                         <Box className="w-4 h-4 text-blue-500" />
-                        <span className="font-semibold text-gray-700">{item.jumlah_item}</span>
+                        <span className="font-semibold">{item.jumlah_item || 0}</span>
+                        <span className="text-gray-400">·</span>
+                        <span>{item.jumlah_jenis_product || 0} jenis</span>
                       </div>
                     </td>
-                    <td className="py-4 px-6">
-                      <span className="font-semibold text-gray-700">{item.jumlah_jenis_product}</span>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-2 min-w-[112px]">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100">
+                          <div
+                            className={`h-full rounded-full ${getCompleteness(item.percent_kelengkapan) >= 80 ? 'bg-green-500' : getCompleteness(item.percent_kelengkapan) >= 50 ? 'bg-amber-400' : 'bg-red-400'}`}
+                            style={{ width: `${getCompleteness(item.percent_kelengkapan)}%` }}
+                          />
+                        </div>
+                        <span className={`text-xs font-bold ${getCompleteness(item.percent_kelengkapan) >= 80 ? 'text-green-600' : getCompleteness(item.percent_kelengkapan) >= 50 ? 'text-amber-600' : 'text-red-600'}`}>
+                          {getCompleteness(item.percent_kelengkapan)}%
+                        </span>
+                      </div>
                     </td>
-                    <td className="py-4 px-6 text-center">
-                      <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold border ${getPercentColor(item.percent_kelengkapan)}`}>
-                        {item.percent_kelengkapan}%
-                      </span>
-                    </td>
-                    <td className="py-4 px-6 text-center relative">
+                    <td className="py-3.5 px-4 text-center relative">
                       {isSuperAdmin ? (
                         <>
                           <button 
@@ -521,7 +542,7 @@ export default function SurveyProductList() {
                 ))}
                 {!isLoading && !errorMessage && paginatedData.length === 0 && (
                   <tr>
-                    <td colSpan="11" className="py-10 text-center text-gray-500">
+                    <td colSpan="10" className="py-10 text-center text-gray-500">
                       Belum ada survey product tersimpan
                     </td>
                   </tr>
@@ -575,7 +596,7 @@ export default function SurveyProductList() {
         </div>
 
         {/* Mobile Card View */}
-        <div className="md:hidden space-y-4">
+        <div className="md:hidden space-y-4 px-2">
           {isLoading && (
             <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 text-center text-gray-500">
               Memuat data survey product...
@@ -587,31 +608,36 @@ export default function SurveyProductList() {
             </div>
           )}
           {!isLoading && !errorMessage && paginatedData.map((item) => (
-            <div key={item.id} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 relative overflow-visible">
-              <div className="flex justify-between items-start mb-3">
-                <div>
-                  {isSuperAdmin ? (
-                    <button
-                      onClick={() => navigate(`/survey-product/${item.id}`)}
-                      className="font-bold text-blue-600 hover:text-blue-800 hover:underline text-lg text-left"
-                      title="Lihat Detail Survey"
-                    >
-                      {item.no_survey}
-                    </button>
-                  ) : (
-                    <h3 className="font-bold text-gray-800 text-lg">{item.no_survey}</h3>
-                  )}
-                  <div className="flex items-center gap-1.5 text-gray-500 text-xs mt-1">
+            <div key={item.id} className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 relative overflow-visible">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 shrink-0 rounded-lg bg-blue-50 flex items-center justify-center">
+                  <PackageOpen className="w-4 h-4 text-blue-600" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {isSuperAdmin ? (
+                      <button
+                        onClick={() => navigate(`/survey-product/${item.id}`)}
+                        className="font-bold text-blue-600 hover:text-blue-800 hover:underline text-base text-left truncate"
+                        title="Lihat Detail Survey"
+                      >
+                        {item.no_survey}
+                      </button>
+                    ) : (
+                      <h3 className="font-bold text-gray-800 text-base truncate">{item.no_survey}</h3>
+                    )}
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${getStatusColor(item.status)}`}>
+                      {item.status || 'Draft'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-gray-400 text-xs mt-1">
                     <Calendar className="w-3 h-3" />
                     {formatTanggal(item.tanggal)}
                   </div>
-                  <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold border mt-2 ${getStatusColor(item.status)}`}>
-                    {item.status || 'Draft'}
-                  </span>
                 </div>
-                <div className="flex items-center gap-2 relative">
-                  <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border ${getPercentColor(item.percent_kelengkapan)}`}>
-                    {item.percent_kelengkapan}%
+                <div className="flex items-start gap-1.5 relative shrink-0">
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold border ${getPercentColor(item.percent_kelengkapan)}`}>
+                    {getCompleteness(item.percent_kelengkapan)}%
                   </span>
                   {isSuperAdmin ? (
                     <>
@@ -626,54 +652,32 @@ export default function SurveyProductList() {
                   ) : (
                     <button
                       onClick={(event) => handleSurveyAction(event, item)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
                         isFinalStatus(item.status)
                           ? 'bg-gray-50 text-gray-600 hover:bg-gray-100 border border-gray-200'
                           : 'bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200'
                       }`}
                     >
-                      <Edit className="w-3.5 h-3.5" /> 
-                      {isFinalStatus(item.status) 
-                        ? 'Lihat Laporan' 
-                        : (['draft', 'open'].includes((item.status || '').toLowerCase()) ? 'Mulai' : 'Lanjutkan')}
+                      <Edit className="w-3.5 h-3.5" />
+                      {isFinalStatus(item.status)
+                        ? 'Lihat'
+                        : (['draft', 'open'].includes((item.status || '').toLowerCase()) ? 'Mulai' : 'Lanjut')}
                     </button>
                   )}
                 </div>
               </div>
-              
-              <div className="flex flex-col gap-2 mb-4 bg-gray-50 p-3 rounded-xl border border-gray-100">
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-gray-500 w-24">Customer:</span>
-                  <span className="text-sm font-medium text-gray-700">{item.customer || '-'}</span>
+              <div className="mt-3 pt-2 border-t border-gray-100 flex items-center divide-x divide-gray-200">
+                <div className="flex items-center gap-1.5 flex-1 text-xs text-gray-600">
+                  <Box className="w-4 h-4 text-blue-500" />
+                  <span>{item.jumlah_item || 0} Item</span>
                 </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-gray-500 w-24">Plant/Area:</span>
-                  <span className="text-sm font-medium text-gray-700">{item.lokasi || '-'}</span>
+                <div className="flex items-center gap-1.5 flex-1 pl-3 text-xs text-gray-600">
+                  <PackageOpen className="w-4 h-4 text-purple-500" />
+                  <span>{item.jumlah_jenis_product || 0} Produk</span>
                 </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-gray-500 w-24">Marketing:</span>
-                  <span className="text-sm font-medium text-gray-700">{item.marketing || '-'}</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-xs text-gray-500 w-24">Surveyor:</span>
-                  <span className="text-sm font-medium text-gray-700">{item.leader_surveyor || '-'}</span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bg-blue-50/50 p-3 rounded-xl border border-blue-100/50">
-                  <span className="text-xs text-gray-500 block mb-1">Jml Item</span>
-                  <div className="flex items-center gap-2">
-                    <Box className="w-4 h-4 text-blue-500" />
-                    <span className="font-bold text-gray-800">{item.jumlah_item}</span>
-                  </div>
-                </div>
-                <div className="bg-purple-50/50 p-3 rounded-xl border border-purple-100/50">
-                  <span className="text-xs text-gray-500 block mb-1">Jenis Product</span>
-                  <div className="flex items-center gap-2">
-                    <PackageOpen className="w-4 h-4 text-purple-500" />
-                    <span className="font-bold text-gray-800">{item.jumlah_jenis_product}</span>
-                  </div>
+                <div className="ml-3 w-16 h-5 rounded-full bg-blue-50 overflow-hidden relative">
+                  <div className="absolute inset-y-0 left-0 rounded-full bg-blue-100" style={{ width: `${getCompleteness(item.percent_kelengkapan)}%` }} />
+                  <span className="relative z-10 flex items-center justify-center h-full text-[10px] font-bold text-blue-600">{getCompleteness(item.percent_kelengkapan)}%</span>
                 </div>
               </div>
             </div>
@@ -744,6 +748,25 @@ export default function SurveyProductList() {
         userId={user?.id}
         targetStep={getContinueStep(selectedSurvey?.status)}
       />
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around h-[62px] px-2 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(24,43,73,0.08)]" aria-label="Navigasi mobile">
+        <Link to="/" className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-slate-500 text-[10px] font-bold">
+          <Home className="w-[18px] h-[18px]" />
+          <span>Dashboard</span>
+        </Link>
+        <Link to="/survey-product" className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-blue-600 text-[10px] font-bold">
+          <ClipboardList className="w-[18px] h-[18px]" />
+          <span>Survey</span>
+        </Link>
+        <Link to="/survey-product?view=review" className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-slate-500 text-[10px] font-bold">
+          <CheckCircle2 className="w-[18px] h-[18px]" />
+          <span>Review</span>
+        </Link>
+        <Link to="/portal" className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-slate-500 text-[10px] font-bold">
+          <Grid2X2 className="w-[18px] h-[18px]" />
+          <span>Portal</span>
+        </Link>
+      </nav>
     </MainLayout>
   );
 }

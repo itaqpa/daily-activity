@@ -1,16 +1,17 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { LogOut, Menu, Home, PlusCircle, List, Download, UserCircle, Settings, Users, FolderKanban, PlusSquare, Coins } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import MobileHeader from './commons/MobileHeader';
 import MobileBottomNav from './commons/MobileBottomNav';
+import SurveyProductLayout from '../../survey-product/layout/SurveyProductLayout';
 import { apiUrl } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { offlineEngine } from '../../offline/offlineEngine';
 
 export default function MainLayout({ children, hideMobileNav = false }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user: contextUser, hasMarketingPerm } = useAuth();
   const user = contextUser || {};
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -27,7 +28,8 @@ export default function MainLayout({ children, hideMobileNav = false }) {
 
   useEffect(() => {
     const path = location.pathname;
-    const isSharedRoute = path.startsWith('/marketing/master-data') || 
+    const isSharedRoute = path.startsWith('/master-admin/') ||
+                          path.startsWith('/marketing/master-data') ||
                           path.startsWith('/marketing/settings') || 
                           path.startsWith('/marketing/users') || 
                           path.startsWith('/master-admin/manajemen-akses');
@@ -166,6 +168,17 @@ export default function MainLayout({ children, hideMobileNav = false }) {
     localStorage.removeItem('user');
     navigate('/');
   };
+
+  const isSurveyMasterRoute = [
+    '/master-admin/survey-question',
+    '/master-admin/users',
+    '/master-admin/manajemen-akses',
+    '/master-admin/history-log',
+  ].some((path) => location.pathname.startsWith(path));
+
+  if (location.pathname.startsWith('/survey-product') || (isSurveyMasterRoute && currentModule === 'Survey Product')) {
+    return <SurveyProductLayout>{children}</SurveyProductLayout>;
+  }
 
   return (
     <div className="h-screen bg-gray-50 flex flex-col overflow-hidden">
