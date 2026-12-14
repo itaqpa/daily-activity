@@ -49,12 +49,13 @@ const getStatusDocStyle = (val) => STATUS_DOC_STYLES[String(val || '').toLowerCa
 const getAktualStyle = (val) => AKTUAL_STYLES[String(val || '').toLowerCase()] || 'bg-slate-50 text-slate-500 border-slate-200';
 
 const getAktualPercentage = (row) => {
-  const completed = ['bpb', 'sj', 'inv', 'fp', 'finish'].filter((field) => Boolean(row[field])).length;
+  if (row?.finish) return '100%';
+  const completed = ['bpb', 'sj', 'inv', 'fp'].filter((field) => Boolean(row[field])).length;
   return `${Math.round((completed / 5) * 100)}%`;
 };
 
 const getDocumentCompletenessStatus = (row) => (
-  getAktualPercentage(row) === '100%' ? 'Lengkap' : 'Belum Lengkap'
+  row?.finish ? 'Lengkap' : 'Belum Lengkap'
 );
 
 function DocFlagCheckbox({ active, disabled, canEdit, onToggle, label }) {
