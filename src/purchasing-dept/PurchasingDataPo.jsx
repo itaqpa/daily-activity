@@ -221,10 +221,28 @@ export default function PurchasingDataPo() {
     setSyncing(true);
     setError('');
     try {
-      // Sinkronisasi menarik seluruh PO dari Akurasi ke DB lokal (beberapa menit)
+      // Sinkronisasi berjalan di latar belakang agar tidak terkena timeout Cloudflare (524)
       const response = await fetch(apiUrl('purchasing/sync'), { method: 'POST' });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Gagal sinkronisasi.');
+
+      if (response.status === 202 || result.running) {
+        const maxPollMs = 15 * 60 * 1000;
+        const startedAt = Date.now();
+        while (Date.now() - startedAt < maxPollMs) {
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          const statusRes = await fetch(apiUrl('purchasing/sync-status'));
+          const statusData = await statusRes.json().catch(() => ({}));
+          if (!statusRes.ok) throw new Error(statusData.error || 'Gagal memeriksa status sinkronisasi.');
+          if (!statusData.running) {
+            if (statusData.last_sync_status === 'failed') {
+              throw new Error(statusData.last_sync_message || 'Sinkronisasi dari Akurasi gagal.');
+            }
+            break;
+          }
+        }
+      }
+
       await loadData();
     } catch (err) {
       setError(err.message);
