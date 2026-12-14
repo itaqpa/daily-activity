@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Edit3, Funnel, RefreshCw, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Edit3, Funnel, RefreshCw, Search, X } from 'lucide-react';
 import PurchasingLayout from './layout/PurchasingLayout';
 import { apiUrl } from '../api';
+import { useAuth } from '../context/AuthContext';
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const STATUS_DOC_OPTIONS = ['Open', 'Proses', 'Finish', 'Pending', 'Batal'];
@@ -56,22 +57,34 @@ const getDocumentCompletenessStatus = (row) => (
   getAktualPercentage(row) === '100%' ? 'Lengkap' : 'Belum Lengkap'
 );
 
-function DocFlagButton({ active, disabled, onClick, label }) {
+function DocFlagCheckbox({ active, disabled, canEdit, onToggle, label }) {
   return (
-    <span
-      title={`${label}: ${active ? 'Lengkap' : 'Belum'}`}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-xs font-bold transition ${
-        active
-          ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
-          : 'border-slate-200 bg-slate-50 text-slate-400'
-      }`}
-    >
-      {active ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
-    </span>
+    <input
+      type="checkbox"
+      aria-label={label}
+      title={
+        canEdit
+          ? `${label}: ${active ? 'Lengkap' : 'Belum'}`
+          : `${label}: ${active ? 'Lengkap' : 'Belum'} (Tidak ada hak akses edit)`
+      }
+      checked={Boolean(active)}
+      disabled={disabled || !canEdit}
+      onChange={onToggle}
+      className="h-4 w-4 rounded border-slate-300 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+    />
   );
 }
 
 export default function PurchasingDocumentPo() {
+  const { user, hasPermission } = useAuth();
+  const userRole = String(user?.role || '').trim().toLowerCase();
+  const isSuperAdmin =
+    Number(user?.jabatan_id) === 1 ||
+    /super\s*admin/i.test(user?.jabatan || user?.nama_jabatan || '') ||
+    ['admin', 'superadmin', 'super admin', 'super-admin'].includes(userRole);
+  const canEditDocumentPo = isSuperAdmin || hasPermission('purchasing_document_po_edit');
+  const canChecklistDocumentPo = isSuperAdmin || hasPermission('purchasing_document_po_checklist');
+
   const [search, setSearch] = useState('');
   const [statusDoc, setStatusDoc] = useState('');
   const [page, setPage] = useState(1);
@@ -319,8 +332,9 @@ export default function PurchasingDocumentPo() {
   };
 
   const handleToggleFlag = (row, field) => {
+    if (!canChecklistDocumentPo || savingNoPo === row.no_po) return;
     const nextVal = !row[field];
-    const patch = { [field]: nextVal };
+    const patch = { [field]: nextVal, checklist_only: true };
     if (field === 'finish') {
       patch.status_doc = nextVal ? 'Finish' : (row.status_doc === 'Finish' ? 'Proses' : row.status_doc);
       patch.tgl_finish = nextVal ? new Date().toISOString().slice(0, 10) : null;
@@ -446,19 +460,19 @@ export default function PurchasingDocumentPo() {
                         <td className="px-3 py-2 whitespace-nowrap">{row.purchaser || '-'}</td>
                         <td className="px-3 py-2 whitespace-nowrap">{formatTanggal(row.tgl_bpb)}</td>
                         <td className="px-2 py-2 text-center">
-                          <DocFlagButton label="BPB" active={row.bpb} disabled={isSaving} onClick={() => handleToggleFlag(row, 'bpb')} />
+                          <DocFlagCheckbox label="BPB" active={row.bpb} disabled={isSaving} canEdit={canChecklistDocumentPo} onToggle={() => handleToggleFlag(row, 'bpb')} />
                         </td>
                         <td className="px-2 py-2 text-center">
-                          <DocFlagButton label="SJ" active={row.sj} disabled={isSaving} onClick={() => handleToggleFlag(row, 'sj')} />
+                          <DocFlagCheckbox label="SJ" active={row.sj} disabled={isSaving} canEdit={canChecklistDocumentPo} onToggle={() => handleToggleFlag(row, 'sj')} />
                         </td>
                         <td className="px-2 py-2 text-center">
-                          <DocFlagButton label="INV" active={row.inv} disabled={isSaving} onClick={() => handleToggleFlag(row, 'inv')} />
+                          <DocFlagCheckbox label="INV" active={row.inv} disabled={isSaving} canEdit={canChecklistDocumentPo} onToggle={() => handleToggleFlag(row, 'inv')} />
                         </td>
                         <td className="px-2 py-2 text-center">
-                          <DocFlagButton label="FP" active={row.fp} disabled={isSaving} onClick={() => handleToggleFlag(row, 'fp')} />
+                          <DocFlagCheckbox label="FP" active={row.fp} disabled={isSaving} canEdit={canChecklistDocumentPo} onToggle={() => handleToggleFlag(row, 'fp')} />
                         </td>
                         <td className="px-2 py-2 text-center">
-                          <DocFlagButton label="Finish" active={row.finish} disabled={isSaving} onClick={() => handleToggleFlag(row, 'finish')} />
+                          <DocFlagCheckbox label="Finish" active={row.finish} disabled={isSaving} canEdit={canChecklistDocumentPo} onToggle={() => handleToggleFlag(row, 'finish')} />
                         </td>
                         <td className="px-3 py-2 text-center whitespace-nowrap">
                           <span className="inline-block rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
@@ -477,13 +491,15 @@ export default function PurchasingDocumentPo() {
                         <td className="px-3 py-2 text-center">
                           <button
                             type="button"
+                            disabled={!canEditDocumentPo}
+                            title={canEditDocumentPo ? 'Edit Tanggal Finish & Keterangan' : 'Tidak ada hak akses edit'}
                             onClick={() =>
                               setEditingRow({
                                 ...row,
                                 tgl_finish: row.tgl_finish ? String(row.tgl_finish).slice(0, 10) : ''
                               })
                             }
-                            className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600"
+                            className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             <Edit3 className="h-3 w-3" />
                             Edit
@@ -559,60 +575,17 @@ export default function PurchasingDocumentPo() {
 
             <div className="space-y-4 p-5 text-xs">
               <div>
-                <label className="mb-1.5 block font-semibold text-slate-700">Kelengkapan Dokumen</label>
-                <div className="grid grid-cols-5 gap-2">
-                  {[
-                    ['bpb', 'BPB'],
-                    ['sj', 'SJ'],
-                    ['inv', 'INV'],
-                    ['fp', 'FP'],
-                    ['finish', 'Finish']
-                  ].map(([key, label]) => (
-                    <label
-                      key={key}
-                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 hover:bg-slate-50"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(editingRow[key])}
-                        onChange={(e) =>
-                          setEditingRow((prev) => ({ ...prev, [key]: e.target.checked }))
-                        }
-                      />
-                      <span className="font-medium text-slate-700">{label}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Aktual (%)</label>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold text-sky-700">
-                    {getAktualPercentage(editingRow)}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Status PO</label>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700">
-                    {getDocumentCompletenessStatus(editingRow)}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block font-semibold text-slate-700">Tanggal Finish</label>
-                  <input
-                    type="date"
-                    value={editingRow.tgl_finish || ''}
-                    onChange={(e) => setEditingRow((prev) => ({ ...prev, tgl_finish: e.target.value }))}
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
-                  />
-                </div>
+                <label className="mb-1 block font-semibold text-slate-700">Tanggal Finish</label>
+                <input
+                  type="date"
+                  value={editingRow.tgl_finish || ''}
+                  onChange={(e) => setEditingRow((prev) => ({ ...prev, tgl_finish: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                />
               </div>
 
               <div>
-                <label className="mb-1 block font-semibold text-slate-700">Keterangan</label>
+                <label className="mb-1 block font-semibold text-slate-700">Catatan / Keterangan</label>
                 <textarea
                   rows={3}
                   value={editingRow.keterangan || ''}
@@ -634,7 +607,12 @@ export default function PurchasingDocumentPo() {
               <button
                 type="button"
                 disabled={savingNoPo === editingRow.no_po}
-                onClick={() => saveDocumentRow(editingRow, editingRow)}
+                onClick={() =>
+                  saveDocumentRow(editingRow, {
+                    tgl_finish: editingRow.tgl_finish || null,
+                    keterangan: editingRow.keterangan || ''
+                  })
+                }
                 className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
               >
                 {savingNoPo === editingRow.no_po ? 'Menyimpan...' : 'Simpan'}
