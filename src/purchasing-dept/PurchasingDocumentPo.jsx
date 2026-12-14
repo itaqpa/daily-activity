@@ -102,6 +102,10 @@ export default function PurchasingDocumentPo() {
     }
     setActiveFilter(column);
     setFilterSearch('');
+    if (column === 'jumlah_pesanan') {
+      setFilterValues([]);
+      return;
+    }
     const response = await fetch(apiUrl(`purchasing/document-po/filter-values?column=${encodeURIComponent(column)}`));
     const result = await response.json().catch(() => ({}));
     setFilterValues(Array.isArray(result.data) ? result.data : []);
@@ -178,7 +182,7 @@ export default function PurchasingDocumentPo() {
     }, 400);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, statusDoc, sortConfig]);
+  }, [search, statusDoc, sortConfig, selectedFilters, nominalRange]);
 
   const columnHeader = (label, column, numeric = false) => (
     <span className="relative inline-flex items-center gap-1 whitespace-nowrap">
@@ -398,12 +402,12 @@ export default function PurchasingDocumentPo() {
                   <th className="relative px-3 py-2.5 min-w-[180px]">{columnHeader('Nama Vendor', 'nama_pemasok')}</th>
                   <th className="relative px-3 py-2.5 text-right whitespace-nowrap">{columnHeader('Nominal PO', 'jumlah_pesanan', true)}</th>
                   <th className="relative px-3 py-2.5">{columnHeader('Purch', 'purchaser')}</th>
-                  <th className="px-3 py-2.5 whitespace-nowrap">Tanggal BPB</th>
-                  <th className="px-2 py-2.5 text-center">BPB</th>
-                  <th className="px-2 py-2.5 text-center">SJ</th>
-                  <th className="px-2 py-2.5 text-center">INV</th>
-                  <th className="px-2 py-2.5 text-center">FP</th>
-                  <th className="px-2 py-2.5 text-center">Finish</th>
+                  <th className="relative px-3 py-2.5 whitespace-nowrap">{columnHeader('Tanggal BPB', 'tgl_bpb')}</th>
+                  <th className="relative px-2 py-2.5 text-center">{columnHeader('BPB', 'bpb')}</th>
+                  <th className="relative px-2 py-2.5 text-center">{columnHeader('SJ', 'sj')}</th>
+                  <th className="relative px-2 py-2.5 text-center">{columnHeader('INV', 'inv')}</th>
+                  <th className="relative px-2 py-2.5 text-center">{columnHeader('FP', 'fp')}</th>
+                  <th className="relative px-2 py-2.5 text-center">{columnHeader('Finish', 'finish')}</th>
                   <th className="relative px-3 py-2.5 text-center">{columnHeader('Aktual', 'aktual')}</th>
                   <th className="relative px-3 py-2.5 text-center">{columnHeader('Status', 'status_doc')}</th>
                   <th className="relative px-3 py-2.5 whitespace-nowrap">{columnHeader('Tanggal Finish', 'tgl_finish')}</th>

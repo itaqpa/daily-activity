@@ -391,7 +391,7 @@ export default function purchasingRoutes(pool) {
     const column = String(req.query.column || '');
     if (!columns.has(column)) return res.status(400).json({ error: 'Kolom filter tidak valid.' });
     try {
-      const result = await pool.query(`SELECT DISTINCT "${column}" AS value FROM purchasing_po WHERE "${column}" IS NOT NULL AND TRIM(CAST("${column}" AS TEXT)) <> '' ORDER BY "${column}"`);
+      const result = await pool.query(`SELECT DISTINCT CAST("${column}" AS TEXT) AS value FROM purchasing_po WHERE "${column}" IS NOT NULL AND TRIM(CAST("${column}" AS TEXT)) <> '' ORDER BY value`);
       res.json({ data: result.rows.map((row) => row.value) });
     } catch (error) {
       res.status(500).json({ error: `Gagal memuat nilai filter: ${error.message}` });
@@ -480,8 +480,9 @@ export default function purchasingRoutes(pool) {
       const page = Math.max(1, Number(req.query.page) || 1);
       const allowedDocumentSortColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok',
-        'jumlah_pesanan', 'purchaser', 'aktual', 'status_doc',
-        'tgl_finish', 'keterangan'
+        'jumlah_pesanan', 'purchaser', 'tgl_bpb',
+        'bpb', 'sj', 'inv', 'fp', 'finish',
+        'aktual', 'status_doc', 'tgl_finish', 'keterangan'
       ]);
       const requestedDocumentSort = String(req.query.sort_by || 'tgl_po');
       const documentSortBy = allowedDocumentSortColumns.has(requestedDocumentSort)
@@ -520,6 +521,12 @@ export default function purchasingRoutes(pool) {
         const filterExpressions = {
           tgl_po: 'p.tgl_po', periode: 'p.periode', no_po: 'p.no_po', kode: 'p.kode',
           nama_pemasok: 'p.nama_pemasok', purchaser: 'p.purchaser',
+          tgl_bpb: 'p.tgl_bpb',
+          bpb: "CASE WHEN COALESCE(d.bpb, false) THEN 'Lengkap' ELSE 'Belum' END",
+          sj: "CASE WHEN COALESCE(d.sj, false) THEN 'Lengkap' ELSE 'Belum' END",
+          inv: "CASE WHEN COALESCE(d.inv, false) THEN 'Lengkap' ELSE 'Belum' END",
+          fp: "CASE WHEN COALESCE(d.fp, false) THEN 'Lengkap' ELSE 'Belum' END",
+          finish: "CASE WHEN COALESCE(d.finish, false) THEN 'Lengkap' ELSE 'Belum' END",
           aktual: 'COALESCE(d.aktual, p.status_r)',
           status_doc: "COALESCE(d.status_doc, 'Open')",
           tgl_finish: 'd.tgl_finish', keterangan: "COALESCE(d.keterangan, '')"
@@ -591,6 +598,12 @@ export default function purchasingRoutes(pool) {
     const expressions = {
       tgl_po: 'p.tgl_po', periode: 'p.periode', no_po: 'p.no_po', kode: 'p.kode',
       nama_pemasok: 'p.nama_pemasok', purchaser: 'p.purchaser',
+      tgl_bpb: 'p.tgl_bpb',
+      bpb: "CASE WHEN COALESCE(d.bpb, false) THEN 'Lengkap' ELSE 'Belum' END",
+      sj: "CASE WHEN COALESCE(d.sj, false) THEN 'Lengkap' ELSE 'Belum' END",
+      inv: "CASE WHEN COALESCE(d.inv, false) THEN 'Lengkap' ELSE 'Belum' END",
+      fp: "CASE WHEN COALESCE(d.fp, false) THEN 'Lengkap' ELSE 'Belum' END",
+      finish: "CASE WHEN COALESCE(d.finish, false) THEN 'Lengkap' ELSE 'Belum' END",
       aktual: 'COALESCE(d.aktual, p.status_r)',
       status_doc: "COALESCE(d.status_doc, 'Open')",
       tgl_finish: 'd.tgl_finish', keterangan: "COALESCE(d.keterangan, '')"
@@ -600,7 +613,7 @@ export default function purchasingRoutes(pool) {
     if (!expression) return res.status(400).json({ error: 'Kolom filter tidak valid.' });
     try {
       const result = await pool.query(`
-        SELECT DISTINCT ${expression} AS value
+        SELECT DISTINCT CAST(${expression} AS TEXT) AS value
         FROM purchasing_po p
         LEFT JOIN purchasing_document_po d ON d.no_po = p.no_po
         WHERE ${expression} IS NOT NULL
