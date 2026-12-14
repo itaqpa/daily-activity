@@ -293,7 +293,9 @@ export default function purchasingRoutes(pool) {
     if (!menu) return next();
     let action = 'view';
     if (req.method === 'POST') action = path === '/sync' ? 'sync' : 'create';
-    if (req.method === 'PATCH' || req.method === 'PUT') action = 'edit';
+    if (req.method === 'PATCH' || req.method === 'PUT') {
+      action = (menu === 'document_po' && req.body?.checklist_only === true) ? 'checklist' : 'edit';
+    }
     if (req.method === 'DELETE') action = 'delete';
     const permission = `purchasing_${menu}_${action}`;
     const result = await pool.query(`SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM jabatans j WHERE j.id = u.jabatan_id AND LOWER(j.nama_jabatan) LIKE '%super admin%'))) OR EXISTS (SELECT 1 FROM permissions p WHERE p.nama_permission = $2 AND (EXISTS (SELECT 1 FROM user_permissions up WHERE up.user_id = $1 AND up.permission_id = p.id) OR EXISTS (SELECT 1 FROM users u JOIN divisi_permissions dp ON dp.divisi_id = u.divisi_id WHERE u.id = $1 AND dp.permission_id = p.id) OR EXISTS (SELECT 1 FROM users u JOIN jabatan_permissions jp ON jp.jabatan_id = u.jabatan_id WHERE u.id = $1 AND jp.permission_id = p.id))) AS allowed`, [req.user.id, permission]);

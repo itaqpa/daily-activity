@@ -3,7 +3,7 @@ import { Check, Save, Shield } from 'lucide-react';
 import { apiUrl } from '../api';
 import { useAuth } from '../context/AuthContext';
 
-const ACTIONS = ['create', 'edit', 'delete', 'sync', 'export'];
+const ACTIONS = ['create', 'edit', 'checklist', 'delete', 'sync', 'export'];
 const PREFIX = 'purchasing_';
 const MENU_KEYS = ['overview', 'data_po', 'document_po', 'seleksi_vendor', 'klaim_vendor', 'vendor_directory', 'register_smap', 'register_sml', 'kunjungan_vendor', 'rencana_evaluasi', 'laporan_bulanan', 'kpi_activity_plan', 'user_management', 'user_privilege'];
 const PURCHASING_ROLE_NAMES = ['staff', 'admin staff', 'leader', 'spv', 'manager'];
