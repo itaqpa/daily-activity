@@ -19,7 +19,8 @@ const AKURASI_API_KEY = process.env.AKURASI_API_KEY || 'Ym95Y29tcG9zaXRpb25leHBs
 // per halaman aman. Data ini hanya diambil saat SYNC, lalu disimpan ke DB.
 const AKURASI_PAGE_SIZE = 1000;
 const AKURASI_MAX_PAGES = 60;
-const AKURASI_TIMEOUT_MS = 60000;
+const AKURASI_TIMEOUT_SEC = Number(process.env.AKURASI_API_TIMEOUT);
+const AKURASI_TIMEOUT_MS = (Number.isFinite(AKURASI_TIMEOUT_SEC) && AKURASI_TIMEOUT_SEC > 0 ? AKURASI_TIMEOUT_SEC : 30) * 1000;
 
 async function fetchAkurasi(path, params) {
   const url = new URL(`${AKURASI_BASE_URL}${path}`);
@@ -170,6 +171,7 @@ async function fetchAllPoFromAkurasi() {
 
 async function simpanKeDatabase(pool, poList) {
   const client = await pool.connect();
+  const vendorIdCache = new Map();
   let ok = 0;
   let fail = 0;
   try {
@@ -183,14 +185,19 @@ async function simpanKeDatabase(pool, poList) {
         let vendorId = null;
         const vendorName = String(po.nama_pemasok || '').trim();
         if (vendorName) {
-          const vRes = await client.query(
-            `INSERT INTO purchasing_vendors (nama_vendor)
-             VALUES ($1)
-             ON CONFLICT (nama_vendor) DO UPDATE SET nama_vendor = EXCLUDED.nama_vendor
-             RETURNING id`,
-            [vendorName]
-          );
-          vendorId = vRes.rows[0]?.id || null;
+          if (vendorIdCache.has(vendorName)) {
+            vendorId = vendorIdCache.get(vendorName);
+          } else {
+            const vRes = await client.query(
+              `INSERT INTO purchasing_vendors (nama_vendor)
+               VALUES ($1)
+               ON CONFLICT (nama_vendor) DO UPDATE SET nama_vendor = EXCLUDED.nama_vendor
+               RETURNING id`,
+              [vendorName]
+            );
+            vendorId = vRes.rows[0]?.id || null;
+            if (vendorId) vendorIdCache.set(vendorName, vendorId);
+          }
         }
 
         await client.query(
@@ -391,21 +398,66 @@ export default function purchasingRoutes(pool) {
     }
   });
 
-  // POST /api/purchasing/sync — tarik dari Akurasi lalu simpan ke DB
-  router.post('/sync', async (req, res) => {
+  let syncInProgress = false;
+
+  // GET /api/purchasing/sync-status — pantau progres sinkronisasi latar belakang
+  router.get('/sync-status', async (req, res) => {
     try {
-      const poList = await fetchAllPoFromAkurasi();
-      await simpanKeDatabase(pool, poList);
+      const result = await pool.query(
+        'SELECT last_sync_at, last_sync_status, last_sync_message, total_po FROM purchasing_po_sync WHERE id = 1'
+      );
+      const row = result.rows[0] || {};
       res.json({
-        success: true,
-        synced: poList.length,
-        message: `Berhasil menyinkronkan ${poList.length} PO dari Akurasi.`
+        running: syncInProgress || row.last_sync_status === 'running',
+        last_sync_at: row.last_sync_at || null,
+        last_sync_status: row.last_sync_status || null,
+        last_sync_message: row.last_sync_message || null,
+        total_po: row.total_po || 0
       });
     } catch (error) {
-      console.error('[purchasing] Gagal sync:', error.message);
-      await catatSyncGagal(pool, error.message);
-      res.status(502).json({ error: `Gagal sinkronisasi dari Akurasi: ${error.message}` });
+      res.status(500).json({ error: `Gagal memeriksa status sync: ${error.message}` });
     }
+  });
+
+  // POST /api/purchasing/sync — jalankan di latar belakang agar tidak terkena timeout proxy (524)
+  router.post('/sync', async (req, res) => {
+    if (syncInProgress) {
+      return res.status(202).json({
+        success: true,
+        running: true,
+        message: 'Sinkronisasi PO dari Akurasi sedang berjalan di latar belakang.'
+      });
+    }
+
+    syncInProgress = true;
+    try {
+      await pool.query(
+        `UPDATE purchasing_po_sync SET
+           last_sync_status = 'running',
+           last_sync_message = 'Sedang menyinkronkan PO dari Akurasi...'
+         WHERE id = 1`
+      );
+    } catch {
+      // Abaikan jika gagal update status awal
+    }
+
+    res.status(202).json({
+      success: true,
+      running: true,
+      message: 'Sinkronisasi PO dari Akurasi dimulai di latar belakang.'
+    });
+
+    (async () => {
+      try {
+        const poList = await fetchAllPoFromAkurasi();
+        await simpanKeDatabase(pool, poList);
+      } catch (error) {
+        console.error('[purchasing] Gagal sync:', error.message);
+        await catatSyncGagal(pool, error.message);
+      } finally {
+        syncInProgress = false;
+      }
+    })();
   });
 
   // GET /api/purchasing/po/:noPo — detail satu PO dari Akurasi (semua item)
