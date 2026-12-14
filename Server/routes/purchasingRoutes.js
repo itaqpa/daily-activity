@@ -273,11 +273,14 @@ export default function purchasingRoutes(pool) {
   // Permission granular Purchasing: view pada GET, aksi sesuai method/endpoint.
   router.use(async (req, res, next) => {
     if (!req.user?.id) return res.status(401).json({ error: 'Sesi login diperlukan.' });
-    const actor = await pool.query(`SELECT d.nama_divisi, j.nama_jabatan, u.role FROM users u LEFT JOIN divisis d ON d.id = u.divisi_id LEFT JOIN jabatans j ON j.id = u.jabatan_id WHERE u.id = $1`, [req.user.id]);
+    const actor = await pool.query(`SELECT u.jabatan_id, d.nama_divisi, j.nama_jabatan, u.role FROM users u LEFT JOIN divisis d ON d.id = u.divisi_id LEFT JOIN jabatans j ON j.id = u.jabatan_id WHERE u.id = $1`, [req.user.id]);
     const actorRow = actor.rows[0];
+    const actorRole = String(actorRow?.role || '').trim().toLowerCase();
+    const isSuperAdmin = Number(actorRow?.jabatan_id) === 1 || /super\s*admin/i.test(actorRow?.nama_jabatan || '') || ['admin', 'superadmin', 'super admin', 'super-admin'].includes(actorRole);
     const allowedDivision = /purchasing/i.test(actorRow?.nama_divisi || '');
-    const allowedRole = /^(staff|admin staff|spv|leader|manager)$/i.test(actorRow?.nama_jabatan || '') || /super admin/i.test(actorRow?.nama_jabatan || '') || actorRow?.role === 'admin';
-    if (!allowedDivision || !allowedRole) return res.status(403).json({ error: 'Modul Purchasing hanya dapat diakses oleh role Purchasing.' });
+    const allowedRole = /^(staff|admin staff|spv|leader|manager)$/i.test(actorRow?.nama_jabatan || '');
+    if (!isSuperAdmin && (!allowedDivision || !allowedRole)) return res.status(403).json({ error: 'Modul Purchasing hanya dapat diakses oleh role Purchasing.' });
+    if (isSuperAdmin) return next();
     const path = req.path;
     let menu = path.startsWith('/po') ? 'data_po' : path.startsWith('/document-po') ? 'document_po' : path.startsWith('/seleksi-vendor') ? 'seleksi_vendor' : path.startsWith('/klaim-vendor') ? 'klaim_vendor' : path.startsWith('/vendors') ? 'vendor_directory' : path.startsWith('/kunjungan-vendor') ? 'kunjungan_vendor' : path.startsWith('/register-smap') ? 'register_smap' : path.startsWith('/register-sml') ? 'register_sml' : path.startsWith('/rencana-evaluasi') ? 'rencana_evaluasi' : path.startsWith('/laporan-bulanan') ? 'laporan_bulanan' : path.startsWith('/overview') ? 'overview' : path.startsWith('/attachments') ? 'vendor_directory' : null;
     if (!menu) return next();

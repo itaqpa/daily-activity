@@ -1290,9 +1290,12 @@ app.post('/api/permissions/user/:id', async (req, res) => {
   const { permissions, items, purchasing_only } = req.body;
   try {
     if (purchasing_only) {
-      const actor = await pool.query(`SELECT j.nama_jabatan, d.nama_divisi FROM users u LEFT JOIN jabatans j ON j.id = u.jabatan_id LEFT JOIN divisis d ON d.id = u.divisi_id WHERE u.id = $1`, [req.user?.id || 0]);
+      const actor = await pool.query(`SELECT u.jabatan_id, u.role, j.nama_jabatan, d.nama_divisi FROM users u LEFT JOIN jabatans j ON j.id = u.jabatan_id LEFT JOIN divisis d ON d.id = u.divisi_id WHERE u.id = $1`, [req.user?.id || 0]);
       const actorRow = actor.rows[0];
-      if (!actorRow || !/admin|super admin/i.test(actorRow.nama_jabatan || '') || !/purchasing/i.test(actorRow.nama_divisi || '')) {
+      const actorRole = String(actorRow?.role || '').trim().toLowerCase();
+      const isSuperAdmin = Number(actorRow?.jabatan_id) === 1 || /super\s*admin/i.test(actorRow?.nama_jabatan || '') || ['admin', 'superadmin', 'super admin', 'super-admin'].includes(actorRole);
+      const isPurchasingAdmin = /admin/i.test(actorRow?.nama_jabatan || '') && /purchasing/i.test(actorRow?.nama_divisi || '');
+      if (!actorRow || (!isSuperAdmin && !isPurchasingAdmin)) {
         return res.status(403).json({ error: 'Hanya Admin Purchasing yang dapat mengatur User Privilege Purchasing.' });
       }
     }
