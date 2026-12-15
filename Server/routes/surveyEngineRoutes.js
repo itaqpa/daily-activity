@@ -807,6 +807,7 @@ export default function (pool) {
           kontak_pic: row.kontak_pic || '',
           tujuan_survey: row.tujuan_survey || '',
           status: row.status || 'Draft',
+          lpp_lhp_data: row.lpp_lhp_data || {},
           selectedProducts: productsResult.rows
             .map(product => product.deskripsi || product.nama_produk)
             .filter(Boolean),
