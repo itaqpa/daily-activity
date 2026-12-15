@@ -35,7 +35,11 @@ jobs:
           export IMAGE_TAG="${{ github.sha }}"
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker compose build
+          docker tag "$GHCR_REPO/backend:$IMAGE_TAG" "$GHCR_REPO/backend:latest"
+          docker tag "$GHCR_REPO/frontend:$IMAGE_TAG" "$GHCR_REPO/frontend:latest"
           docker compose push
+          docker push "$GHCR_REPO/backend:latest"
+          docker push "$GHCR_REPO/frontend:latest"
 
       - name: Connect to OpenVPN
         env:
@@ -151,7 +155,7 @@ jobs:
 
             phase "login and pull images"
             printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" pull
+            IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" pull
 
             phase "validate postgres network"
             docker network inspect postgres_database >/dev/null 2>&1 || {
@@ -162,7 +166,7 @@ jobs:
             docker network inspect postgres_database --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\\n"}}{{end}}'
 
             phase "run database migrations"
-            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" run --rm migration
+            IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" run --rm migration
 
             phase "start application"
-            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" up --detach --wait --remove-orphans
+            IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" up --detach --wait --remove-orphans

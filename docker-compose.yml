@@ -2,7 +2,7 @@ name: daily-activity
 
 services:
   backend:
-    image: ${GHCR_REPO:?GHCR_REPO is required}/backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/itaqpa/daily-activity/backend:${IMAGE_TAG:-latest}
     build:
       context: .
       dockerfile_inline: |
@@ -33,7 +33,7 @@ services:
       start_period: 10s
 
   frontend:
-    image: ${GHCR_REPO:?GHCR_REPO is required}/frontend:${IMAGE_TAG:-latest}
+    image: ghcr.io/itaqpa/daily-activity/frontend:${IMAGE_TAG:-latest}
     build:
       context: .
       args:
@@ -78,7 +78,7 @@ services:
       start_period: 10s
 
   migration:
-    image: ${GHCR_REPO:?GHCR_REPO is required}/backend:${IMAGE_TAG:-latest}
+    image: ghcr.io/itaqpa/daily-activity/backend:${IMAGE_TAG:-latest}
     profiles: [migration]
     env_file:
       - .env
