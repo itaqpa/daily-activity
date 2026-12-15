@@ -26,63 +26,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build production bundle
-        run: npm run build
-
       - name: Build and push GHCR images
         env:
           GH_TOKEN: ${{ github.token }}
-          VITE_API_URL: /api
         run: |
           set -Eeuo pipefail
-          REPO="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          export GHCR_REPO="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          export IMAGE_TAG="${{ github.sha }}"
+          export DEPLOY_ENV_FILE=.env
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-          docker build -f- -t "$REPO/backend:${{ github.sha }}" -t "$REPO/backend:latest" . <<'EOF'
-          FROM node:22-alpine
-          WORKDIR /app
-          COPY Server/package*.json ./
-          RUN npm ci --omit=dev
-          COPY Server ./Server
-          EXPOSE 8000
-          CMD ["node", "Server/server.js"]
-          EOF
-
-          docker build -f- \
-            --build-arg VITE_API_URL="$VITE_API_URL" \
-            -t "$REPO/frontend:${{ github.sha }}" \
-            -t "$REPO/frontend:latest" . <<'EOF'
-          FROM node:22-alpine AS build
-          WORKDIR /app
-          ARG VITE_API_URL
-          ENV VITE_API_URL=$VITE_API_URL
-          COPY package*.json ./
-          RUN npm ci
-          COPY . .
-          RUN npm run build
-
-          FROM node:22-alpine
-          WORKDIR /app
-          RUN npm install --global vite@8.3.0 && npm cache clean --force
-          COPY --from=build /app/scripts ./scripts
-          COPY --from=build /app/dist ./dist
-          EXPOSE 4173
-          CMD ["sh", "-c", "node scripts/start-frontend.mjs && vite preview --host 0.0.0.0 --port 4173"]
-          EOF
-
-          docker push "$REPO/backend:${{ github.sha }}"
-          docker push "$REPO/backend:latest"
-          docker push "$REPO/frontend:${{ github.sha }}"
-          docker push "$REPO/frontend:latest"
+          docker compose build
+          docker compose push
 
       - name: Connect to OpenVPN
         env:
@@ -136,6 +90,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          IMAGE_TAG: ${{ github.sha }}
+          COMPOSE_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/docker-compose.yml
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/home/gteserverweb/serverweb/services/daily-activity' }}
           DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE || '/home/gteserverweb/serverweb/services/daily-activity/.env' }}
           BACKEND_PORT: ${{ vars.BACKEND_PORT || '8400' }}
@@ -149,7 +105,7 @@ jobs:
           command_timeout: 25m
           script_stop: true
           debug: true
-          envs: GH_TOKEN,REPO,DEPLOY_DIR,DEPLOY_ENV_FILE,BACKEND_PORT,FRONTEND_PORT
+          envs: GH_TOKEN,REPO,IMAGE_TAG,COMPOSE_URL,DEPLOY_DIR,DEPLOY_ENV_FILE,BACKEND_PORT,FRONTEND_PORT
           script: |
             set -Eeuo pipefail
 
@@ -187,16 +143,17 @@ jobs:
             trap on_error ERR
 
             GHCR_REPO="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
+            COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yml"
 
             mkdir -p "$DEPLOY_DIR"
+            curl --fail --silent --show-error --location \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              "$COMPOSE_URL" --output "$COMPOSE_FILE"
             printf '[INFO] backend_port=%s frontend_port=%s\n' "$BACKEND_PORT" "$FRONTEND_PORT"
 
             phase "login and pull images"
             printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            printf '[INFO] pulling %s/backend:latest\n' "$GHCR_REPO"
-            docker pull "$GHCR_REPO/backend:latest"
-            printf '[INFO] pulling %s/frontend:latest\n' "$GHCR_REPO"
-            docker pull "$GHCR_REPO/frontend:latest"
+            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" DEPLOY_ENV_FILE="$DEPLOY_ENV_FILE" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" pull
 
             phase "validate postgres network"
             docker network inspect postgres_database >/dev/null 2>&1 || {
@@ -207,60 +164,7 @@ jobs:
             docker network inspect postgres_database --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\\n"}}{{end}}'
 
             phase "run database migrations"
-            docker run --rm \
-              --network postgres_database \
-              --env-file "$DEPLOY_ENV_FILE" \
-              "$GHCR_REPO/backend:latest" \
-              node Server/database/migration.js
+            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" DEPLOY_ENV_FILE="$DEPLOY_ENV_FILE" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" run --rm migration
 
-            phase "remove old application containers"
-            docker rm -f daily-activity-frontend daily-activity-backend 2>/dev/null || true
-
-            phase "start backend"
-            docker run -d \
-              --name daily-activity-backend \
-              --restart unless-stopped \
-              --network postgres_database \
-              --env-file "$DEPLOY_ENV_FILE" \
-              -v "$DEPLOY_ENV_FILE:/app/.env:ro" \
-              -e BACKEND_PORT=8400 \
-              -p "${BACKEND_PORT}:8400" \
-              "$GHCR_REPO/backend:latest"
-
-            for attempt in $(seq 1 30); do
-              if curl --fail --silent "http://127.0.0.1:${BACKEND_PORT}/api/health" >/dev/null; then
-                printf '[INFO] backend healthy after attempt %s\n' "$attempt"
-                break
-              fi
-              printf '[INFO] waiting for backend, attempt %s/30\n' "$attempt"
-              sleep 2
-            done
-            if ! curl --fail --silent "http://127.0.0.1:${BACKEND_PORT}/api/health" >/dev/null; then
-              printf '[ERROR] backend health check failed\n' >&2
-              dump_container daily-activity-backend
-              exit 1
-            fi
-
-            phase "start frontend"
-            docker run -d \
-              --name daily-activity-frontend \
-              --restart unless-stopped \
-              --network postgres_database \
-              --env-file "$DEPLOY_ENV_FILE" \
-              -v "$DEPLOY_ENV_FILE:/app/.env:ro" \
-              -e VITE_PROXY_TARGET=http://daily-activity-backend:8400 \
-              -p "${FRONTEND_PORT}:4173" \
-              "$GHCR_REPO/frontend:latest"
-
-            phase "check frontend"
-            for attempt in $(seq 1 30); do
-              if curl --fail --silent "http://127.0.0.1:${FRONTEND_PORT}/" >/dev/null; then
-                printf '[INFO] Frontend healthy after attempt %s\n' "$attempt"
-                exit 0
-              fi
-              sleep 2
-            done
-
-            printf '[ERROR] frontend health check failed\n' >&2
-            diagnostics
-            exit 1
+            phase "start application"
+            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" DEPLOY_ENV_FILE="$DEPLOY_ENV_FILE" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" up --detach --wait --remove-orphans
