@@ -33,7 +33,6 @@ jobs:
           set -Eeuo pipefail
           export GHCR_REPO="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
           export IMAGE_TAG="${{ github.sha }}"
-          export DEPLOY_ENV_FILE=.env
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker compose build
           docker compose push
@@ -93,7 +92,6 @@ jobs:
           IMAGE_TAG: ${{ github.sha }}
           COMPOSE_URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/docker-compose.yml
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/home/gteserverweb/serverweb/services/daily-activity' }}
-          DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE || '/home/gteserverweb/serverweb/services/daily-activity/.env' }}
           BACKEND_PORT: ${{ vars.BACKEND_PORT || '8400' }}
           FRONTEND_PORT: ${{ vars.FRONTEND_PORT || '4179' }}
         with:
@@ -105,7 +103,7 @@ jobs:
           command_timeout: 25m
           script_stop: true
           debug: true
-          envs: GH_TOKEN,REPO,IMAGE_TAG,COMPOSE_URL,DEPLOY_DIR,DEPLOY_ENV_FILE,BACKEND_PORT,FRONTEND_PORT
+          envs: GH_TOKEN,REPO,IMAGE_TAG,COMPOSE_URL,DEPLOY_DIR,BACKEND_PORT,FRONTEND_PORT
           script: |
             set -Eeuo pipefail
 
@@ -153,7 +151,7 @@ jobs:
 
             phase "login and pull images"
             printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" DEPLOY_ENV_FILE="$DEPLOY_ENV_FILE" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" pull
+            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" pull
 
             phase "validate postgres network"
             docker network inspect postgres_database >/dev/null 2>&1 || {
@@ -164,7 +162,7 @@ jobs:
             docker network inspect postgres_database --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\\n"}}{{end}}'
 
             phase "run database migrations"
-            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" DEPLOY_ENV_FILE="$DEPLOY_ENV_FILE" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" run --rm migration
+            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" run --rm migration
 
             phase "start application"
-            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" DEPLOY_ENV_FILE="$DEPLOY_ENV_FILE" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" up --detach --wait --remove-orphans
+            GHCR_REPO="$GHCR_REPO" IMAGE_TAG="$IMAGE_TAG" BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" docker compose -f "$COMPOSE_FILE" up --detach --wait --remove-orphans

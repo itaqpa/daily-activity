@@ -16,11 +16,11 @@ services:
     container_name: daily-activity-backend
     restart: unless-stopped
     env_file:
-      - ${DEPLOY_ENV_FILE:-.env}
+      - .env
     environment:
       BACKEND_PORT: 8400
     volumes:
-      - ${DEPLOY_ENV_FILE}:/app/.env:ro
+      - .env:/app/.env:ro
     networks:
       - postgres_database
     ports:
@@ -58,11 +58,11 @@ services:
     container_name: daily-activity-frontend
     restart: unless-stopped
     env_file:
-      - ${DEPLOY_ENV_FILE:-.env}
+      - .env
     environment:
       VITE_PROXY_TARGET: http://daily-activity-backend:8400
     volumes:
-      - ${DEPLOY_ENV_FILE}:/app/.env:ro
+      - .env:/app/.env:ro
     depends_on:
       backend:
         condition: service_healthy
@@ -81,9 +81,9 @@ services:
     image: ${GHCR_REPO:?GHCR_REPO is required}/backend:${IMAGE_TAG:-latest}
     profiles: [migration]
     env_file:
-      - ${DEPLOY_ENV_FILE:-.env}
+      - .env
     volumes:
-      - ${DEPLOY_ENV_FILE}:/app/.env:ro
+      - .env:/app/.env:ro
     networks:
       - postgres_database
     command: node Server/database/migration.js
