@@ -71,8 +71,18 @@ export default function FormSurveyProductPage() {
     }
   };
   
-  const isLeader = stepData?.leader_surveyor?.some?.(leader => String(leader.id) === String(user?.id)) || String(stepData?.leader_surveyor_id) === String(user?.id);
+  const currentUserId = user?.id ?? user?.user_id ?? user?.userId;
+  const isLeader = currentUserId != null && (
+    stepData?.leader_surveyor?.some?.((leader) => {
+      const leaderId = leader?.id ?? leader?.value ?? leader?.user_id ?? leader?.userId;
+      return leaderId != null && String(leaderId) === String(currentUserId);
+    }) || String(stepData?.leader_surveyor_id ?? '') === String(currentUserId)
+  );
   const canSaveFinal = isAdmin || isLeader;
+  const canEditLppLhp = isAdmin || isLeader;
+  const [lppLhpData, setLppLhpData] = useState({});
+  const [isSavingLppLhp, setIsSavingLppLhp] = useState(false);
+  const [isLppLhpLocked, setIsLppLhpLocked] = useState(false);
   const [surveyDraftId, setSurveyDraftId] = useState(null);
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [isLoadingDraft, setIsLoadingDraft] = useState(!!editId);
@@ -226,6 +236,7 @@ export default function FormSurveyProductPage() {
           ...createEmptyLapanganData(),
           ...(result.lapangan || {})
         });
+        setLppLhpData(result.data?.lpp_lhp_data || result.lpp_lhp_data || {});
         const requestedStep = resolveStepFromParam(initialStepParam);
         if (requestedStep) {
           const status = (result.data?.status || '').toLowerCase().trim();
@@ -502,6 +513,28 @@ export default function FormSurveyProductPage() {
     }
   };
 
+  const handleSaveLppLhp = async (dataOverride = null, silent = false) => {
+    const targetSurveyId = surveyDraftId || editId;
+    if (!targetSurveyId || !canEditLppLhp) return false;
+    const dataToSave = dataOverride || lppLhpData;
+    setIsSavingLppLhp(true);
+    try {
+      const response = await fetch(apiUrl(`survey-engine/product-drafts/${targetSurveyId}/lpp-lhp`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lpp_lhp_data: dataToSave }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Gagal menyimpan data LPP/LHP');
+      return true;
+    } catch (error) {
+      if (!silent) alert(error.message);
+      return false;
+    } finally {
+      setIsSavingLppLhp(false);
+    }
+  };
+
   const handleNext = async () => {
     if (!isLastVisibleStep && nextVisibleStep) {
       if (isReadonlyClosed) {
@@ -605,6 +638,17 @@ export default function FormSurveyProductPage() {
           showConfirmButton: false
         });
       }
+    } else if (currentStep === 4 && canEditLppLhp) {
+      const saved = await handleSaveLppLhp();
+      if (saved) {
+        Swal.fire({
+          icon: 'success',
+          title: 'Draft Tersimpan',
+          text: 'Data resume / LHP berhasil disimpan.',
+          timer: 1500,
+          showConfirmButton: false
+        });
+      }
     }
   };
 
@@ -668,7 +712,23 @@ export default function FormSurveyProductPage() {
       case 3:
         return <StepLapangan data={lapanganData} onChange={setLapanganData} stepData={stepData} readOnly={!hasAccessForStep(3)} />;
       case 4:
-        return <StepSummary stepData={stepData} persiapanData={persiapanData} lapanganData={lapanganData} onChange={setStepData} readOnly={!hasAccessForStep(4)} />;
+        return (
+          <StepSummary
+            stepData={stepData}
+            persiapanData={persiapanData}
+            lapanganData={lapanganData}
+            onChange={setStepData}
+            readOnly={!hasAccessForStep(4)}
+            lppLhpData={lppLhpData}
+            onLppLhpChange={setLppLhpData}
+            onSaveLppLhp={handleSaveLppLhp}
+            isAdmin={isAdmin}
+            isSavingLppLhp={isSavingLppLhp}
+            isLppLhpLocked={isLppLhpLocked}
+            onUnlockLppLhp={() => setIsLppLhpLocked(false)}
+            canEditLppLhp={canEditLppLhp}
+          />
+        );
       default:
         return <StepData />;
     }
@@ -919,6 +979,9 @@ export default function FormSurveyProductPage() {
                     });
 
                     if (result.isConfirmed) {
+                      if (canEditLppLhp) {
+                        await handleSaveLppLhp(null, true);
+                      }
                       await saveStepDataDraft(isAdmin ? 'Closed' : 'Completed');
                       Swal.fire('Berhasil!', 'Survey berhasil diselesaikan!', 'success');
                       navigate('/survey-product');

@@ -35,6 +35,9 @@ export default function StepSummary({
   onOpenLppLhpPrint,
   isAdmin = false,
   isSavingLppLhp = false,
+  isLppLhpLocked = false,
+  onUnlockLppLhp,
+  canEditLppLhp = false,
 }) {
   const [availableProducts, setAvailableProducts] = useState(PRODUCT_LIST);
 
@@ -148,19 +151,22 @@ export default function StepSummary({
           </div>
         </div>
       )}
-      <LppLhpFormSection
-        stepData={stepData}
-        lppLhpData={lppLhpData}
-        onChange={onLppLhpChange}
-        onSave={onSaveLppLhp}
-        onOpenPrint={onOpenLppLhpPrint}
-        isAdmin={isAdmin}
-        isSaving={isSavingLppLhp}
-        readOnly={readOnly}
-        hideHeader={true}
-        hideSignature={true}
-        hideLpp={true}
-      />
+      {canEditLppLhp && (
+        <LppLhpFormSection
+          stepData={stepData}
+          lppLhpData={lppLhpData}
+          onChange={onLppLhpChange}
+          onSave={onSaveLppLhp}
+          onOpenPrint={onOpenLppLhpPrint}
+          isAdmin={isAdmin}
+          isSaving={isSavingLppLhp}
+          isLocked={readOnly || isLppLhpLocked}
+          onUnlock={onUnlockLppLhp}
+          hideHeader={true}
+          hideSignature={true}
+          hideLpp={true}
+        />
+      )}
 
       <section className="rounded-2xl border border-gray-200 bg-white p-4 md:p-6 shadow-sm">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
