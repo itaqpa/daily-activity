@@ -1,0 +1,2 @@
+ALTER TABLE purchasing_po
+  ADD COLUMN IF NOT EXISTS revisi VARCHAR(50);
