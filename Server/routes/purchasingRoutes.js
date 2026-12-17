@@ -75,10 +75,50 @@ function hitungLimitHari(tglPerkiraan, tglBpb) {
   return Math.round((b - a) / 86400000);
 }
 
-// Status PO: Ditutup bila sudah ada BPB, Diproses bila masih ada sisa, selainnya Menunggu.
+// Parse angka dari API Akurasi secara aman: mendukung angka JSON maupun string
+// berformat Indonesia ("1.000,00") atau internasional ("1,000.00") agar tidak salah baca.
+function parseAkurasiNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (value === null || value === undefined) return 0;
+  const raw = String(value).trim();
+  if (!raw) return 0;
+
+  let normalized = raw.replace(/\s+/g, '');
+  const hasDot = normalized.includes('.');
+  const hasComma = normalized.includes(',');
+
+  if (hasDot && hasComma) {
+    if (normalized.lastIndexOf(',') > normalized.lastIndexOf('.')) {
+      normalized = normalized.replace(/\./g, '').replace(',', '.');
+    } else {
+      normalized = normalized.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    if (/,\d{1,2}$/.test(normalized)) {
+      normalized = normalized.replace(',', '.');
+    } else {
+      normalized = normalized.replace(/,/g, '');
+    }
+  }
+
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+// Normalisasi kode mata uang dari API Akurasi (IDR / USD / lainnya)
+function normalizeCurrency(value) {
+  const raw = String(value || '').trim().toUpperCase();
+  if (!raw || raw === 'IDR' || raw === 'RP' || raw === 'RUPIAH') return 'IDR';
+  if (raw === 'USD' || raw === 'US$' || raw === '$' || raw === 'DOLLAR' || raw === 'DOLAR') return 'USD';
+  return raw;
+}
+
+// Status PO: prioritaskan status dari API jika tersedia; jika tidak, hitung dari BPB & sisa_po.
 function statusPo(row) {
-  if (row.tgl_penerimaan_barang) return 'Ditutup';
-  if (Number(row.sisa_po || 0) > 0) return 'Diproses';
+  const apiStatus = String(row.status || row.status_po || '').trim();
+  if (apiStatus) return apiStatus;
+  if (row.tgl_penerimaan_barang) return 'Sudah diterima';
+  if (parseAkurasiNumber(row.sisa_po) > 0) return 'Diproses';
   return 'Menunggu';
 }
 
@@ -97,7 +137,8 @@ function groupPerPo(rows) {
         purchaser: row.purchaser || null,
         tgl_perkiraan: row.tgl_ekspetasi || null,
         tgl_bpb: null,
-        mata_uang: 'IDR',
+        mata_uang: normalizeCurrency(row.currency),
+        revisi: row.revision !== undefined && row.revision !== null && String(row.revision).trim() !== '' ? String(row.revision).trim() : null,
         top: row.top || null,
         no_so: row.so_no || null,
         no_pr: row.no_permintaan || null,
@@ -110,12 +151,12 @@ function groupPerPo(rows) {
       });
     }
     const po = map.get(noPo);
-    po.jumlah_pesanan += Number(row.nilai_po || row.amount || 0);
+    po.jumlah_pesanan += parseAkurasiNumber(row.nilai_po ?? row.amount);
 
     // Agregasi dasar pajak untuk dihitung setelah semua item terkumpul
-    po.pajak_dpp += Number(row.dpp || 0);
-    po.pajak_ppn += Number(row.ppn_amount || 0);
-    po.pajak_pph += Number(row.pph || 0);
+    po.pajak_dpp += parseAkurasiNumber(row.dpp);
+    po.pajak_ppn += parseAkurasiNumber(row.ppn_amount);
+    po.pajak_pph += parseAkurasiNumber(row.pph);
     if (!po.pajak_kode.includes(String(row.ppn_kode || ''))) {
       po.pajak_kode += String(row.ppn_kode || '');
     }
@@ -135,7 +176,9 @@ function groupPerPo(rows) {
       po.limit_hari = null;
       po.status_r = null;
     }
-    if (po.tgl_bpb) po.status = 'Ditutup';
+    if (po.tgl_bpb && (po.status === 'Diproses' || po.status === 'Menunggu')) {
+      po.status = 'Sudah diterima';
+    }
 
     // Label pajak dihitung dari agregat seluruh item PO
     po.deskripsi_pajak = deskripsiPajak({
@@ -203,9 +246,9 @@ async function simpanKeDatabase(pool, poList) {
         await client.query(
           `INSERT INTO purchasing_po
              (no_po, tgl_po, periode, kode, nama_pemasok, vendor_id, purchaser, tgl_perkiraan,
-              tgl_bpb, limit_hari, status_r, status, mata_uang, jumlah_pesanan,
+              tgl_bpb, limit_hari, status_r, status, mata_uang, revisi, jumlah_pesanan,
               top, deskripsi_pajak, no_so, no_pr, synced_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,CURRENT_TIMESTAMP)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,CURRENT_TIMESTAMP)
            ON CONFLICT (no_po) DO UPDATE SET
              tgl_po = EXCLUDED.tgl_po,
              periode = EXCLUDED.periode,
@@ -219,16 +262,35 @@ async function simpanKeDatabase(pool, poList) {
              status_r = EXCLUDED.status_r,
              status = EXCLUDED.status,
              mata_uang = EXCLUDED.mata_uang,
+             revisi = EXCLUDED.revisi,
              jumlah_pesanan = EXCLUDED.jumlah_pesanan,
              top = EXCLUDED.top,
              deskripsi_pajak = EXCLUDED.deskripsi_pajak,
              no_so = EXCLUDED.no_so,
              no_pr = EXCLUDED.no_pr,
-             synced_at = CURRENT_TIMESTAMP`,
+             synced_at = CURRENT_TIMESTAMP
+           WHERE purchasing_po.tgl_po IS DISTINCT FROM EXCLUDED.tgl_po
+              OR purchasing_po.periode IS DISTINCT FROM EXCLUDED.periode
+              OR purchasing_po.kode IS DISTINCT FROM EXCLUDED.kode
+              OR purchasing_po.nama_pemasok IS DISTINCT FROM EXCLUDED.nama_pemasok
+              OR (EXCLUDED.vendor_id IS NOT NULL AND purchasing_po.vendor_id IS DISTINCT FROM EXCLUDED.vendor_id)
+              OR purchasing_po.purchaser IS DISTINCT FROM EXCLUDED.purchaser
+              OR purchasing_po.tgl_perkiraan IS DISTINCT FROM EXCLUDED.tgl_perkiraan
+              OR purchasing_po.tgl_bpb IS DISTINCT FROM EXCLUDED.tgl_bpb
+              OR purchasing_po.limit_hari IS DISTINCT FROM EXCLUDED.limit_hari
+              OR purchasing_po.status_r IS DISTINCT FROM EXCLUDED.status_r
+              OR purchasing_po.status IS DISTINCT FROM EXCLUDED.status
+              OR purchasing_po.mata_uang IS DISTINCT FROM EXCLUDED.mata_uang
+              OR purchasing_po.revisi IS DISTINCT FROM EXCLUDED.revisi
+              OR purchasing_po.jumlah_pesanan IS DISTINCT FROM EXCLUDED.jumlah_pesanan
+              OR purchasing_po.top IS DISTINCT FROM EXCLUDED.top
+              OR purchasing_po.deskripsi_pajak IS DISTINCT FROM EXCLUDED.deskripsi_pajak
+              OR purchasing_po.no_so IS DISTINCT FROM EXCLUDED.no_so
+              OR purchasing_po.no_pr IS DISTINCT FROM EXCLUDED.no_pr`,
           [
             po.no_po, po.tgl_po, po.periode, po.kode, po.nama_pemasok, vendorId, po.purchaser,
             po.tgl_perkiraan, po.tgl_bpb, po.limit_hari, po.status_r, po.status,
-            po.mata_uang, po.jumlah_pesanan, po.top, po.deskripsi_pajak, po.no_so, po.no_pr
+            po.mata_uang, po.revisi, po.jumlah_pesanan, po.top, po.deskripsi_pajak, po.no_so, po.no_pr
           ]
         );
         ok += 1;
@@ -311,7 +373,7 @@ export default function purchasingRoutes(pool) {
       const allowedSortColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok', 'purchaser',
         'tgl_perkiraan', 'tgl_bpb', 'limit_hari', 'status_r', 'status',
-        'mata_uang', 'jumlah_pesanan', 'top', 'no_so', 'no_pr'
+        'mata_uang', 'revisi', 'jumlah_pesanan', 'top', 'no_so', 'no_pr'
       ]);
       const requestedSort = String(req.query.sort_by || 'tgl_po');
       const sortBy = allowedSortColumns.has(requestedSort) ? requestedSort : 'tgl_po';
@@ -324,7 +386,7 @@ export default function purchasingRoutes(pool) {
       const filterColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok', 'purchaser',
         'tgl_perkiraan', 'tgl_bpb', 'limit_hari', 'status_r', 'status',
-        'mata_uang', 'jumlah_pesanan', 'top', 'no_so', 'no_pr'
+        'mata_uang', 'revisi', 'jumlah_pesanan', 'top', 'no_so', 'no_pr'
       ]);
       if (search && search.trim()) {
         values.push(`%${search.trim()}%`);
@@ -358,7 +420,7 @@ export default function purchasingRoutes(pool) {
 
       const dataResult = await pool.query(
         `SELECT no_po, tgl_po, periode, kode, nama_pemasok, purchaser, tgl_perkiraan,
-                tgl_bpb, limit_hari, status_r, status, mata_uang, jumlah_pesanan,
+                tgl_bpb, limit_hari, status_r, status, mata_uang, revisi, jumlah_pesanan,
                 top, deskripsi_pajak, no_so, no_pr, synced_at
            FROM purchasing_po
            ${whereSql}
@@ -389,7 +451,7 @@ export default function purchasingRoutes(pool) {
 
   // Nilai unik untuk filter corong Data PO (berasal dari seluruh data, bukan halaman aktif)
   router.get('/po/filter-values', async (req, res) => {
-    const columns = new Set(['tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok', 'purchaser', 'tgl_perkiraan', 'tgl_bpb', 'limit_hari', 'status_r', 'status', 'mata_uang', 'top', 'no_so', 'no_pr']);
+    const columns = new Set(['tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok', 'purchaser', 'tgl_perkiraan', 'tgl_bpb', 'limit_hari', 'status_r', 'status', 'mata_uang', 'revisi', 'top', 'no_so', 'no_pr']);
     const column = String(req.query.column || '');
     if (!columns.has(column)) return res.status(400).json({ error: 'Kolom filter tidak valid.' });
     try {
@@ -853,7 +915,7 @@ export default function purchasingRoutes(pool) {
 
       const dataRes = await pool.query(
         `SELECT p.no_po, p.tgl_po, p.periode, p.kode, p.nama_pemasok, p.purchaser,
-                p.status, p.mata_uang, p.jumlah_pesanan, p.top, p.deskripsi_pajak,
+                p.status, p.mata_uang, p.revisi, p.jumlah_pesanan, p.top, p.deskripsi_pajak,
                 s.seleksi, s.pembanding, s.uji_kelayakan, s.pakta_integritas,
                 s.ada_tidak_ada, s.ket, s.pembanding_2, s.updated_at
            FROM purchasing_po p
