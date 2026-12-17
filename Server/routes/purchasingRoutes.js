@@ -369,6 +369,7 @@ export default function purchasingRoutes(pool) {
   router.get('/po', async (req, res) => {
     try {
       const { search, status, status_r: statusR } = req.query;
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const allowedSortColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok', 'purchaser',
@@ -541,6 +542,7 @@ export default function purchasingRoutes(pool) {
       const { search, status_doc: statusDoc, periode } = req.query;
       const minNominal = Number(req.query.min_nominal);
       const maxNominal = Number(req.query.max_nominal);
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const allowedDocumentSortColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok',
@@ -749,6 +751,7 @@ export default function purchasingRoutes(pool) {
   router.get('/vendors', async (req, res) => {
     try {
       const { search, status } = req.query;
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -766,6 +769,7 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM purchasing_vendors v ${whereSql}`, values);
       const total = countRes.rows[0]?.total || 0;
 
@@ -884,6 +888,7 @@ export default function purchasingRoutes(pool) {
     try {
       const { search, status } = req.query;
       const minNominal = Number(req.query.min_nominal || 10000000);
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -907,6 +912,7 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_po p LEFT JOIN purchasing_seleksi_vendor s ON s.no_po = p.no_po ${whereSql}`,
         values
@@ -967,6 +973,7 @@ export default function purchasingRoutes(pool) {
   router.get('/klaim-vendor', async (req, res) => {
     try {
       const { search, status } = req.query;
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -984,6 +991,7 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_klaim_vendor k LEFT JOIN purchasing_vendors v ON v.id = k.vendor_id ${whereSql}`,
         values
@@ -1089,6 +1097,7 @@ export default function purchasingRoutes(pool) {
   router.get('/kunjungan-vendor', async (req, res) => {
     try {
       const { search } = req.query;
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1102,6 +1111,7 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_kunjungan_vendor k LEFT JOIN purchasing_vendors v ON v.id = k.vendor_id ${whereSql}`,
         values
@@ -1165,6 +1175,7 @@ export default function purchasingRoutes(pool) {
   router.get('/register-smap', async (req, res) => {
     try {
       const { search } = req.query;
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1178,6 +1189,7 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_register_smap s LEFT JOIN purchasing_vendors v ON v.id = s.vendor_id ${whereSql}`,
         values
@@ -1245,6 +1257,7 @@ export default function purchasingRoutes(pool) {
   router.get('/register-sml', async (req, res) => {
     try {
       const { search } = req.query;
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1258,6 +1271,7 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_register_sml s LEFT JOIN purchasing_vendors v ON v.id = s.vendor_id ${whereSql}`,
         values
@@ -1341,6 +1355,7 @@ export default function purchasingRoutes(pool) {
   router.get('/rencana-evaluasi', async (req, res) => {
     try {
       const { search, mode = 'evaluasi' } = req.query;
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1360,6 +1375,7 @@ export default function purchasingRoutes(pool) {
             ? 'jumlah_po DESC, v.nama_vendor ASC'
             : 'jumlah_po DESC, frekuensi_po DESC, v.nama_vendor ASC';
 
+      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_vendors v ${whereSql}`,
         values
