@@ -58,6 +58,72 @@ const getDocumentCompletenessStatus = (row) => (
   row?.finish ? 'Lengkap' : 'Belum Lengkap'
 );
 
+const toLocalMidnight = (value) => {
+  if (!value) return null;
+  const raw = String(value).slice(0, 10);
+  const [y, m, d] = raw.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
+};
+
+const getBpbCountdownInfo = (row) => {
+  const bpbDate = toLocalMidnight(row?.tgl_bpb);
+  if (!bpbDate) {
+    return {
+      label: '-',
+      className: 'text-slate-400'
+    };
+  }
+
+  const msPerDay = 86400000;
+
+  if (row?.finish) {
+    const finishDate = toLocalMidnight(row?.tgl_finish);
+    if (!finishDate) {
+      return {
+        label: 'Selesai',
+        className: 'inline-block rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700'
+      };
+    }
+    const durationDays = Math.max(0, Math.round((finishDate - bpbDate) / msPerDay));
+    return {
+      label: `Selesai (${durationDays} hari)`,
+      className: 'inline-block rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700'
+    };
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const elapsedDays = Math.round((today - bpbDate) / msPerDay);
+  const remainingDays = 14 - elapsedDays;
+
+  if (remainingDays < 0) {
+    return {
+      label: `Lewat ${Math.abs(remainingDays)} hari`,
+      className: 'inline-block rounded border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700'
+    };
+  }
+
+  if (remainingDays === 0) {
+    return {
+      label: '0 hari (Jatuh Tempo)',
+      className: 'inline-block rounded border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700'
+    };
+  }
+
+  if (remainingDays <= 3) {
+    return {
+      label: `Sisa ${remainingDays} hari`,
+      className: 'inline-block rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700'
+    };
+  }
+
+  return {
+    label: `Sisa ${remainingDays} hari`,
+    className: 'inline-block rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700'
+  };
+};
+
 function DocFlagCheckbox({ active, disabled, canEdit, onToggle, label }) {
   return (
     <input
@@ -418,6 +484,7 @@ export default function PurchasingDocumentPo() {
                   <th className="relative px-3 py-2.5 text-right whitespace-nowrap">{columnHeader('Nominal PO', 'jumlah_pesanan', true)}</th>
                   <th className="relative px-3 py-2.5">{columnHeader('Purch', 'purchaser')}</th>
                   <th className="relative px-3 py-2.5 whitespace-nowrap">{columnHeader('Tanggal BPB', 'tgl_bpb')}</th>
+                  <th className="px-3 py-2.5 text-center whitespace-nowrap">Countdown (14 Hari)</th>
                   <th className="relative px-2 py-2.5 text-center">{columnHeader('BPB', 'bpb')}</th>
                   <th className="relative px-2 py-2.5 text-center">{columnHeader('SJ', 'sj')}</th>
                   <th className="relative px-2 py-2.5 text-center">{columnHeader('INV', 'inv')}</th>
@@ -433,13 +500,13 @@ export default function PurchasingDocumentPo() {
               <tbody className="divide-y divide-slate-100">
                 {loading && rows.length === 0 ? (
                   <tr>
-                    <td colSpan={19} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={20} className="px-4 py-10 text-center text-slate-400">
                       Memuat data Document PO...
                     </td>
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={19} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={20} className="px-4 py-10 text-center text-slate-400">
                       Tidak ada data PO yang sesuai.
                     </td>
                   </tr>
@@ -460,6 +527,12 @@ export default function PurchasingDocumentPo() {
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap">{row.purchaser || '-'}</td>
                         <td className="px-3 py-2 whitespace-nowrap">{formatTanggal(row.tgl_bpb)}</td>
+                        <td className="px-3 py-2 text-center whitespace-nowrap">
+                          {(() => {
+                            const info = getBpbCountdownInfo(row);
+                            return <span className={info.className}>{info.label}</span>;
+                          })()}
+                        </td>
                         <td className="px-2 py-2 text-center">
                           <DocFlagCheckbox label="BPB" active={row.bpb} disabled={isSaving} canEdit={canChecklistDocumentPo} onToggle={() => handleToggleFlag(row, 'bpb')} />
                         </td>
