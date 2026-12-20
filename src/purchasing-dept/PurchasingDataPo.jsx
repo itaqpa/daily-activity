@@ -8,6 +8,7 @@ const COLUMNS = [
   { key: 'tgl_po', label: 'Tgl. PO', className: 'whitespace-nowrap' },
   { key: 'periode', label: 'Periode' },
   { key: 'no_po', label: 'No. PO', className: 'whitespace-nowrap font-semibold' },
+  { key: 'revisi', label: 'Revision', className: 'text-center whitespace-nowrap' },
   { key: 'kode', label: 'Kode', className: 'whitespace-nowrap' },
   { key: 'nama_pemasok', label: 'Nama Pemasok', className: 'min-w-[200px]' },
   { key: 'purchaser', label: 'Purchaser' },
@@ -256,7 +257,7 @@ export default function PurchasingDataPo() {
     const header = COLUMNS.filter((c) => c.key !== 'no').map((c) => c.label);
     const lines = rows.map((row, idx) => [
       (safePage - 1) * pageSize + idx + 1,
-      row.tgl_po || '', row.periode || '', row.no_po || '', row.kode || '',
+      row.tgl_po || '', row.periode || '', row.no_po || '', row.revisi || '', row.kode || '',
       row.nama_pemasok || '', row.purchaser || '', row.tgl_perkiraan || '',
       row.tgl_bpb || '', row.limit_hari ?? '', row.status_r || '', row.status || '',
       row.mata_uang || '', row.jumlah_pesanan ?? '', row.top || '',
@@ -441,6 +442,7 @@ export default function PurchasingDataPo() {
                     <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{formatTanggal(row.tgl_po)}</td>
                     <td className="py-3 px-4 text-slate-600">{row.periode}</td>
                     <td className="py-3 px-4 font-semibold text-slate-800 whitespace-nowrap">{row.no_po}</td>
+                    <td className="py-3 px-4 text-center text-slate-600 whitespace-nowrap">{row.revisi || '-'}</td>
                     <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{row.kode}</td>
                     <td className="py-3 px-4 font-medium text-slate-800">{row.nama_pemasok}</td>
                     <td className="py-3 px-4 text-slate-600">{row.purchaser || '-'}</td>
