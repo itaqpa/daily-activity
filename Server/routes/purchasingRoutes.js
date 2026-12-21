@@ -455,13 +455,28 @@ export default function purchasingRoutes(pool) {
 
       const syncResult = await pool.query('SELECT last_sync_at, last_sync_status, total_po FROM purchasing_po_sync WHERE id = 1');
 
-      // Status R harus selalu mengikuti status PO yang tersimpan. Ini juga
-      // memperbaiki record lama yang status_r-nya kosong tanpa menunggu sync.
+      // Status R harus mengikuti status PO yang sekarang tersimpan, termasuk
+      // memperbaiki nilai lama yang tertinggal setelah status PO berubah.
       const poRows = dataResult.rows.map((row) => {
         const status = String(row.status || '').trim().toLowerCase();
-        return status === 'ditutup'
-          ? { ...row, limit_hari: null, status_r: 'Cancelled' }
-          : row;
+        if (status === 'ditutup') return { ...row, limit_hari: null, status_r: 'Cancelled' };
+        if (status === 'menunggu' || status === 'diproses') {
+          return { ...row, limit_hari: null, status_r: '-' };
+        }
+
+        const limitHari = hitungLimitHari(row.tgl_perkiraan, row.tgl_bpb);
+        if (status === 'diterima' || status === 'sudah diterima') {
+          if (limitHari === null) return { ...row, limit_hari: null, status_r: null };
+          return {
+            ...row,
+            limit_hari: limitHari >= 0 ? 0 : Math.abs(limitHari),
+            status_r: limitHari >= 0 ? 'Ontime' : 'Late'
+          };
+        }
+        if (limitHari !== null) {
+          return { ...row, limit_hari: limitHari, status_r: limitHari >= 0 ? 'Ontime' : 'Late' };
+        }
+        return { ...row, limit_hari: null, status_r: null };
       });
 
       res.json({
