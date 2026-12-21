@@ -479,6 +479,7 @@ export default function PurchasingDocumentPo() {
                   <th className="relative px-3 py-2.5 whitespace-nowrap">{columnHeader('Tanggal PO', 'tgl_po')}</th>
                   <th className="relative px-3 py-2.5">{columnHeader('Periode', 'periode')}</th>
                   <th className="relative px-3 py-2.5 whitespace-nowrap">{columnHeader('Nomor PO', 'no_po')}</th>
+                  <th className="relative px-3 py-2.5 text-center whitespace-nowrap">{columnHeader('Revisi', 'revisi')}</th>
                   <th className="relative px-3 py-2.5 whitespace-nowrap">{columnHeader('Kode PO', 'kode')}</th>
                   <th className="relative px-3 py-2.5 min-w-[180px]">{columnHeader('Nama Vendor', 'nama_pemasok')}</th>
                   <th className="relative px-3 py-2.5 text-right whitespace-nowrap">{columnHeader('Nominal PO', 'jumlah_pesanan', true)}</th>
@@ -500,13 +501,13 @@ export default function PurchasingDocumentPo() {
               <tbody className="divide-y divide-slate-100">
                 {loading && rows.length === 0 ? (
                   <tr>
-                    <td colSpan={20} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={21} className="px-4 py-10 text-center text-slate-400">
                       Memuat data Document PO...
                     </td>
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={20} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={21} className="px-4 py-10 text-center text-slate-400">
                       Tidak ada data PO yang sesuai.
                     </td>
                   </tr>
@@ -520,6 +521,7 @@ export default function PurchasingDocumentPo() {
                         <td className="px-3 py-2 whitespace-nowrap">{formatTanggal(row.tgl_po)}</td>
                         <td className="px-3 py-2 whitespace-nowrap">{row.periode || '-'}</td>
                         <td className="px-3 py-2 font-semibold text-slate-900 whitespace-nowrap">{row.no_po}</td>
+                        <td className="px-3 py-2 text-center whitespace-nowrap">{row.revisi || '-'}</td>
                         <td className="px-3 py-2 whitespace-nowrap">{row.kode || '-'}</td>
                         <td className="px-3 py-2">{row.nama_pemasok || '-'}</td>
                         <td className="px-3 py-2 text-right font-medium tabular-nums whitespace-nowrap">
