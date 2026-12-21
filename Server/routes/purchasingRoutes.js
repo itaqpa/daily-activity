@@ -455,8 +455,17 @@ export default function purchasingRoutes(pool) {
 
       const syncResult = await pool.query('SELECT last_sync_at, last_sync_status, total_po FROM purchasing_po_sync WHERE id = 1');
 
+      // Status R harus selalu mengikuti status PO yang tersimpan. Ini juga
+      // memperbaiki record lama yang status_r-nya kosong tanpa menunggu sync.
+      const poRows = dataResult.rows.map((row) => {
+        const status = String(row.status || '').trim().toLowerCase();
+        return status === 'ditutup'
+          ? { ...row, limit_hari: null, status_r: 'Cancelled' }
+          : row;
+      });
+
       res.json({
-        data: dataResult.rows,
+        data: poRows,
         meta: {
           page,
           limit,
