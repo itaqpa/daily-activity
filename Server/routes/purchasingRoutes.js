@@ -151,7 +151,11 @@ function groupPerPo(rows) {
       });
     }
     const po = map.get(noPo);
-    po.jumlah_pesanan += parseAkurasiNumber(row.nilai_po ?? row.amount);
+    if (row.nilai_po !== undefined && row.nilai_po !== null) {
+      po.jumlah_pesanan = parseAkurasiNumber(row.nilai_po);
+    } else {
+      po.jumlah_pesanan += parseAkurasiNumber(row.amount);
+    }
 
     // Agregasi dasar pajak untuk dihitung setelah semua item terkumpul
     po.pajak_dpp += parseAkurasiNumber(row.dpp);
