@@ -72,7 +72,7 @@ function hitungLimitHari(tglPerkiraan, tglBpb) {
   const a = new Date(tglPerkiraan);
   const b = new Date(tglBpb);
   if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return null;
-  return Math.round((b - a) / 86400000);
+  return Math.round((a - b) / 86400000);
 }
 
 // Parse angka dari API Akurasi secara aman: mendukung angka JSON maupun string
@@ -117,7 +117,7 @@ function normalizeCurrency(value) {
 function statusPo(row) {
   const apiStatus = String(row.status || row.status_po || '').trim();
   if (apiStatus) return apiStatus;
-  if (row.tgl_penerimaan_barang) return 'Sudah diterima';
+  if (row.tgl_penerimaan_barang) return 'Diterima';
   if (parseAkurasiNumber(row.sisa_po) > 0) return 'Diproses';
   return 'Menunggu';
 }
@@ -173,15 +173,34 @@ function groupPerPo(rows) {
 
   const result = [...map.values()];
   result.forEach((po) => {
-    if (po.tgl_bpb && po.tgl_perkiraan) {
+    const statusLower = String(po.status || '').trim().toLowerCase();
+
+    if (statusLower === 'ditutup') {
+      po.limit_hari = null;
+      po.status_r = 'Cancelled';
+    } else if (statusLower === 'diterima' || statusLower === 'sudah diterima') {
+      if (po.tgl_bpb && po.tgl_perkiraan) {
+        const diff = hitungLimitHari(po.tgl_perkiraan, po.tgl_bpb);
+        if (diff >= 0) {
+          po.limit_hari = 0;
+          po.status_r = 'Ontime';
+        } else {
+          po.limit_hari = Math.abs(diff);
+          po.status_r = 'Late';
+        }
+      } else {
+        po.limit_hari = null;
+        po.status_r = null;
+      }
+    } else if (statusLower === 'menunggu' || statusLower === 'diproses') {
+      po.limit_hari = null;
+      po.status_r = '-';
+    } else if (po.tgl_bpb && po.tgl_perkiraan) {
       po.limit_hari = hitungLimitHari(po.tgl_perkiraan, po.tgl_bpb);
       po.status_r = po.limit_hari >= 0 ? 'Ontime' : 'Late';
     } else {
       po.limit_hari = null;
       po.status_r = null;
-    }
-    if (po.tgl_bpb && (po.status === 'Diproses' || po.status === 'Menunggu')) {
-      po.status = 'Sudah diterima';
     }
 
     // Label pajak dihitung dari agregat seluruh item PO

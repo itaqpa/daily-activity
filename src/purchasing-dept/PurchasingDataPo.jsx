@@ -58,15 +58,13 @@ const getStatusStyle = (status) => STATUS_STYLES[String(status || '').toLowerCas
 
 const STATUS_R_STYLES = {
   ontime: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  late: 'bg-red-50 text-red-700 border-red-200'
+  late: 'bg-red-50 text-red-700 border-red-200',
+  cancelled: 'bg-slate-100 text-slate-600 border-slate-200'
 };
 
 const getStatusRStyle = (value) => STATUS_R_STYLES[String(value || '').toLowerCase()] || 'bg-slate-50 text-slate-400 border-slate-200';
 
-const getVisibleStatusR = (value) => {
-  const normalized = String(value || '').toLowerCase();
-  return ['ontime', 'on time', 'late'].includes(normalized) ? 'Cancelled' : value;
-};
+const getVisibleStatusR = (value) => value;
 
 export default function PurchasingDataPo() {
   const [search, setSearch] = useState('');
