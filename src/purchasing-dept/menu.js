@@ -46,6 +46,7 @@ export const PURCHASING_MENU = [
   },
   { type: 'label', text: 'SYSTEM' },
   { label: 'User Management', path: '/purchasing-dept/user-management', icon: Users },
+  { label: 'Master Purchaser', path: '/purchasing-dept/master-purchaser', icon: Users },
   {
     label: 'Pengaturan',
     path: '/purchasing-dept/pengaturan',

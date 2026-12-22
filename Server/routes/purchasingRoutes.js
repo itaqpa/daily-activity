@@ -370,6 +370,12 @@ async function catatSyncGagal(pool, message) {
 
 export default function purchasingRoutes(pool) {
   const router = express.Router();
+  const purchaserConflictMessage = (err) => {
+    if (err.constraint === 'purchasing_purchasers_nama_lower_uq') return 'Nama purchaser ini sudah terdaftar (termasuk data nonaktif). Centang “Tampilkan nonaktif”, lalu edit dan aktifkan data tersebut.';
+    if (err.constraint === 'purchasing_purchasers_user_id_uq') return 'Akun ini sudah ditautkan ke purchaser lain. Lepaskan tautan dari data tersebut sebelum dipakai di sini.';
+    if (err.constraint === 'purchasing_purchaser_alias_norm_uq') return 'Salah satu alias sudah dipetakan ke purchaser lain. Hapus alias itu dari data sebelumnya sebelum memindahkannya.';
+    return err.message;
+  };
 
   // Permission granular Purchasing: view pada GET, aksi sesuai method/endpoint.
   router.use(async (req, res, next) => {
@@ -397,6 +403,129 @@ export default function purchasingRoutes(pool) {
     next();
   });
 
+  // Master purchaser: nama dari Akurasi dipetakan ke akun aplikasi opsional.
+  router.get('/purchasers', async (_req, res) => {
+    try {
+      const result = await pool.query(`
+        SELECT p.id, p.nama, p.user_id, p.is_active,
+               u.name AS user_name, u.username,
+               COALESCE((SELECT json_agg(a.alias ORDER BY a.alias) FROM purchasing_purchaser_aliases a WHERE a.purchaser_id = p.id), '[]'::json) AS aliases
+          FROM purchasing_purchasers p
+          LEFT JOIN users u ON u.id = p.user_id
+         ORDER BY p.is_active DESC, p.nama
+      `);
+      res.json(result.rows);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+  });
+
+  // Nilai purchaser mentah yang benar-benar datang bersama data PO, untuk dipilih sebagai alias.
+  router.get('/purchasers/source-values', async (req, res) => {
+    try {
+      const search = String(req.query.search || '').trim();
+      const values = [];
+      let searchSql = '';
+      if (search) { values.push(`%${search}%`); searchSql = `WHERE p.purchaser ILIKE $1`; }
+      const result = await pool.query(`
+        SELECT TRIM(p.purchaser) AS value, COUNT(*)::int AS po_count,
+               mapped.nama AS mapped_to
+          FROM purchasing_po p
+          LEFT JOIN LATERAL (
+            SELECT pp.nama FROM purchasing_purchaser_aliases pa
+            JOIN purchasing_purchasers pp ON pp.id = pa.purchaser_id AND pp.is_active = TRUE
+            WHERE LOWER(REGEXP_REPLACE(TRIM(pa.alias), '\\s+', ' ', 'g')) = LOWER(REGEXP_REPLACE(TRIM(p.purchaser), '\\s+', ' ', 'g'))
+            ORDER BY pp.id LIMIT 1
+          ) mapped ON TRUE
+          ${searchSql}
+         GROUP BY TRIM(p.purchaser), mapped.nama
+         ORDER BY COUNT(*) DESC, TRIM(p.purchaser)
+         LIMIT 500
+      `, values);
+      res.json(result.rows);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+  });
+
+  // Ringkasan audit: variasi teks dari PO dikelompokkan menurut purchaser resmi.
+  router.get('/purchasers/audit-groups', async (_req, res) => {
+    try {
+      const result = await pool.query(`
+        WITH raw_values AS (
+          SELECT TRIM(purchaser) AS value, COUNT(*)::int AS po_count
+            FROM purchasing_po
+           WHERE purchaser IS NOT NULL AND LENGTH(TRIM(purchaser)) > 0
+           GROUP BY TRIM(purchaser)
+        ), mapped_values AS (
+          SELECT r.value, r.po_count, matched.id AS purchaser_id, matched.nama AS purchaser_name,
+                 matched.is_active, matched.user_name, matched.username
+            FROM raw_values r
+            LEFT JOIN LATERAL (
+              SELECT pp.id, pp.nama, pp.is_active, u.name AS user_name, u.username
+                FROM purchasing_purchaser_aliases pa
+                JOIN purchasing_purchasers pp ON pp.id = pa.purchaser_id
+                LEFT JOIN users u ON u.id = pp.user_id
+               WHERE LOWER(REGEXP_REPLACE(TRIM(pa.alias), '\\s+', ' ', 'g')) = LOWER(REGEXP_REPLACE(TRIM(r.value), '\\s+', ' ', 'g'))
+               ORDER BY pp.is_active DESC, pp.id LIMIT 1
+            ) matched ON TRUE
+        )
+        SELECT COALESCE(purchaser_name, 'Belum dipetakan') AS group_name,
+               purchaser_id, COALESCE(is_active, FALSE) AS is_active,
+               user_name, username,
+               SUM(po_count)::int AS po_count,
+               json_agg(json_build_object('value', value, 'po_count', po_count) ORDER BY po_count DESC, value) AS variants
+          FROM mapped_values
+         GROUP BY purchaser_name, purchaser_id, is_active, user_name, username
+         ORDER BY purchaser_id NULLS LAST, group_name
+      `);
+      res.json(result.rows);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+  });
+
+  router.post('/purchasers', async (req, res) => {
+    const nama = String(req.body?.nama || '').trim();
+    const userId = req.body?.user_id || null;
+    if (!nama) return res.status(400).json({ error: 'Nama purchaser wajib diisi.' });
+    try {
+      const client = await pool.connect();
+      let result;
+      try {
+        await client.query('BEGIN');
+        result = await client.query(`INSERT INTO purchasing_purchasers (nama, user_id) VALUES ($1, $2) RETURNING id, nama, user_id, is_active`, [nama, userId]);
+        const aliases = [...new Set([nama, ...(Array.isArray(req.body?.aliases) ? req.body.aliases : [])].map((value) => String(value || '').trim()).filter(Boolean))];
+        for (const alias of aliases) await client.query('INSERT INTO purchasing_purchaser_aliases (purchaser_id, alias) VALUES ($1, $2)', [result.rows[0].id, alias]);
+        await client.query('COMMIT');
+      } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+      res.status(201).json(result.rows[0]);
+    } catch (err) {
+      res.status(err.code === '23505' ? 409 : 500).json({ error: err.code === '23505' ? purchaserConflictMessage(err) : err.message });
+    }
+  });
+
+  router.put('/purchasers/:id', async (req, res) => {
+    const nama = String(req.body?.nama || '').trim();
+    if (!nama) return res.status(400).json({ error: 'Nama purchaser wajib diisi.' });
+    try {
+      const client = await pool.connect();
+      let result;
+      try {
+        await client.query('BEGIN');
+        result = await client.query(`
+        UPDATE purchasing_purchasers
+           SET nama = $1, user_id = $2, is_active = $3, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $4 RETURNING id, nama, user_id, is_active
+      `, [nama, req.body?.user_id || null, req.body?.is_active !== false, req.params.id]);
+        if (result.rowCount) {
+          await client.query('DELETE FROM purchasing_purchaser_aliases WHERE purchaser_id = $1', [req.params.id]);
+          const aliases = [...new Set([nama, ...(Array.isArray(req.body?.aliases) ? req.body.aliases : [])].map((value) => String(value || '').trim()).filter(Boolean))];
+          for (const alias of aliases) await client.query('INSERT INTO purchasing_purchaser_aliases (purchaser_id, alias) VALUES ($1, $2)', [req.params.id, alias]);
+        }
+        await client.query('COMMIT');
+      } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+      if (!result.rowCount) return res.status(404).json({ error: 'Purchaser tidak ditemukan.' });
+      res.json(result.rows[0]);
+    } catch (err) {
+      res.status(err.code === '23505' ? 409 : 500).json({ error: err.code === '23505' ? purchaserConflictMessage(err) : err.message });
+    }
+  });
+
   // GET /api/purchasing/po — baca dari DB (cepat, tidak memanggil Akurasi)
   router.get('/po', async (req, res) => {
     try {
@@ -416,6 +545,12 @@ export default function purchasingRoutes(pool) {
 
       const where = [];
       const values = [];
+      const purchaserJoin = `JOIN LATERAL (
+        SELECT pp.id, pp.nama FROM purchasing_purchaser_aliases pa
+        JOIN purchasing_purchasers pp ON pp.id = pa.purchaser_id AND pp.is_active = TRUE
+        WHERE LOWER(REGEXP_REPLACE(TRIM(pa.alias), '\\s+', ' ', 'g')) = LOWER(REGEXP_REPLACE(TRIM(purchasing_po.purchaser), '\\s+', ' ', 'g'))
+        ORDER BY pp.id LIMIT 1
+      ) matched_purchaser ON TRUE`;
       const filterColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok', 'purchaser',
         'tgl_perkiraan', 'tgl_bpb', 'limit_hari', 'status_r', 'status',
@@ -440,7 +575,9 @@ export default function purchasingRoutes(pool) {
           Object.entries(filters).forEach(([column, selected]) => {
             if (!filterColumns.has(column) || !Array.isArray(selected) || !selected.length) return;
             values.push(selected);
-            where.push(`CAST("${column}" AS TEXT) = ANY($${values.length})`);
+            where.push(column === 'purchaser'
+              ? `matched_purchaser.nama = ANY($${values.length})`
+              : `CAST("${column}" AS TEXT) = ANY($${values.length})`);
           });
         } catch {
           return res.status(400).json({ error: 'Format filter tidak valid.' });
@@ -448,14 +585,14 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      const countResult = await pool.query(`SELECT COUNT(*)::int AS total FROM purchasing_po ${whereSql}`, values);
+      const countResult = await pool.query(`SELECT COUNT(*)::int AS total FROM purchasing_po ${purchaserJoin} ${whereSql}`, values);
       const total = countResult.rows[0]?.total || 0;
 
       const dataResult = await pool.query(
-        `SELECT no_po, tgl_po, periode, kode, nama_pemasok, purchaser, tgl_perkiraan,
+        `SELECT no_po, tgl_po, periode, kode, nama_pemasok, matched_purchaser.nama AS purchaser, tgl_perkiraan,
                 tgl_bpb, limit_hari, status_r, status, mata_uang, revisi, jumlah_pesanan,
                 top, deskripsi_pajak, no_so, no_pr, synced_at
-           FROM purchasing_po
+           FROM purchasing_po ${purchaserJoin}
            ${whereSql}
           ORDER BY "${sortBy}" ${sortDir} NULLS LAST, no_po DESC
           LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
@@ -514,7 +651,9 @@ export default function purchasingRoutes(pool) {
     const column = String(req.query.column || '');
     if (!columns.has(column)) return res.status(400).json({ error: 'Kolom filter tidak valid.' });
     try {
-      const result = await pool.query(`SELECT DISTINCT CAST("${column}" AS TEXT) AS value FROM purchasing_po WHERE "${column}" IS NOT NULL AND TRIM(CAST("${column}" AS TEXT)) <> '' ORDER BY value`);
+      const result = column === 'purchaser'
+        ? await pool.query('SELECT nama AS value FROM purchasing_purchasers WHERE is_active = TRUE ORDER BY nama')
+        : await pool.query(`SELECT DISTINCT CAST("${column}" AS TEXT) AS value FROM purchasing_po WHERE "${column}" IS NOT NULL AND TRIM(CAST("${column}" AS TEXT)) <> '' ORDER BY value`);
       res.json({ data: result.rows.map((row) => row.value) });
     } catch (error) {
       res.status(500).json({ error: `Gagal memuat nilai filter: ${error.message}` });
