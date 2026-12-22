@@ -1,6 +1,5 @@
 import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { buildPdf, buildXlsx } from './exportEngine';
 import {
   KATEGORI,
   STATUS,
@@ -883,128 +882,25 @@ export function dataWorkbook(p, D, master = {}) {
 }
 
 /* ================= Export to XLSX & PDF ================= */
+function saveBytes(filename, bytes, mime) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+}
+
+// Export memakai engine yang sama dengan HTML referensi -> hasil 1:1 dengan desain & pratinjau.
 export function exportModelToXlsx(model) {
-  const wb = XLSX.utils.book_new();
-  (model.sheets || []).forEach((sh) => {
-    const aoa = [];
-    if (!sh.raw) {
-      aoa.push([model.title]);
-      if (model.subtitle) aoa.push([model.subtitle]);
-      aoa.push([]);
-    }
-    (sh.blocks || []).forEach((b) => {
-      if (b.t === 'h') aoa.push([b.text]);
-      else if (b.t === 'p') aoa.push([b.text]);
-      else if (b.t === 'kv') {
-        (b.rows || []).forEach(([k, v]) => aoa.push([k, cellText(v, b.fmt)]));
-        aoa.push([]);
-      } else if (b.t === 'kpi') {
-        aoa.push((b.items || []).map((it) => it.l));
-        aoa.push((b.items || []).map((it) => it.v));
-        aoa.push([]);
-      } else if (b.t === 'table') {
-        aoa.push(b.head);
-        const F = b.fmt || [];
-        (b.rows || []).forEach((row) => {
-          aoa.push(
-            row.map((v, i) => {
-              const f = F[i];
-              if (typeof v === 'number' && isNumFmt(f)) {
-                return f === 'pct' ? +(v * 100).toFixed(2) : v;
-              }
-              return v == null ? '' : v;
-            })
-          );
-        });
-        aoa.push([]);
-      } else if (b.t === 'chart') {
-        if (b.title) aoa.push([b.title]);
-        aoa.push(['Tanggal', ...(b.series || []).map((s) => s.name)]);
-        (b.dates || []).forEach((d, idx) => {
-          aoa.push([fmtDate(d), ...(b.series || []).map((s) => (s.points[idx] == null ? '' : +(s.points[idx] * 100).toFixed(2)))]);
-        });
-        aoa.push([]);
-      }
-    });
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    const name = String(sh.name || 'Sheet').replace(/[[\]:*?/\\]/g, '-').slice(0, 31);
-    XLSX.utils.book_append_sheet(wb, ws, name);
-  });
-  XLSX.writeFile(wb, `${model.file || 'export'}.xlsx`);
+  saveBytes(`${model.file || 'export'}.xlsx`, buildXlsx(model), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
 export function exportModelToPdf(model) {
-  const doc = new jsPDF({ orientation: model.orientation === 'landscape' ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
-  let y = 14;
-  doc.setFontSize(14);
-  doc.setTextColor(22, 74, 110);
-  doc.text(String(model.title || 'Laporan'), 14, y);
-  y += 6;
-  if (model.subtitle) {
-    doc.setFontSize(9);
-    doc.setTextColor(90, 100, 110);
-    doc.text(String(model.subtitle), 14, y);
-    y += 6;
-  }
-
-  (model.sheets || []).forEach((sh) => {
-    (sh.blocks || []).forEach((b) => {
-      if (y > doc.internal.pageSize.getHeight() - 25) {
-        doc.addPage();
-        y = 14;
-      }
-      if (b.t === 'h') {
-        doc.setFontSize(11);
-        doc.setTextColor(22, 74, 110);
-        doc.text(String(b.text), 14, y);
-        y += 5;
-      } else if (b.t === 'p') {
-        doc.setFontSize(8.5);
-        doc.setTextColor(60, 70, 80);
-        const lines = doc.splitTextToSize(String(b.text), doc.internal.pageSize.getWidth() - 28);
-        doc.text(lines, 14, y);
-        y += lines.length * 4 + 2;
-      } else if (b.t === 'kv') {
-        autoTable(doc, {
-          startY: y,
-          body: (b.rows || []).map(([k, v]) => [k, cellText(v, b.fmt)]),
-          theme: 'grid',
-          styles: { fontSize: 8, cellPadding: 1.5 },
-          columnStyles: { 0: { fontStyle: 'bold', cellWidth: 45 } },
-          margin: { left: 14, right: 14 }
-        });
-        y = doc.lastAutoTable.finalY + 5;
-      } else if (b.t === 'kpi') {
-        autoTable(doc, {
-          startY: y,
-          head: [(b.items || []).map((i) => i.l)],
-          body: [(b.items || []).map((i) => i.v)],
-          theme: 'grid',
-          styles: { fontSize: 8, cellPadding: 2 },
-          headStyles: { fillColor: [22, 74, 110] },
-          margin: { left: 14, right: 14 }
-        });
-        y = doc.lastAutoTable.finalY + 5;
-      } else if (b.t === 'table') {
-        const F = b.fmt || [];
-        autoTable(doc, {
-          startY: y,
-          head: [b.head],
-          body: (b.rows || []).length ? b.rows.map((r) => r.map((v, i) => cellText(v, F[i]))) : [[b.empty || 'Tidak ada data.']],
-          theme: 'striped',
-          styles: { fontSize: 7.5, cellPadding: 1.5 },
-          headStyles: { fillColor: [22, 74, 110] },
-          margin: { left: 14, right: 14 }
-        });
-        y = doc.lastAutoTable.finalY + 6;
-      }
-    });
-  });
-
-  doc.save(`${model.file || 'laporan'}.pdf`);
+  saveBytes(`${model.file || 'laporan'}.pdf`, buildPdf(model), 'application/pdf');
 }
 
-/* ================= Import Parser ================= */
 const normH = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9]/g, '');
 function parseDateCell(v) {
   if (v == null || v === '') return '';

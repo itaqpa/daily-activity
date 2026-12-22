@@ -244,7 +244,8 @@ async function fetchAllPoFromAkurasi() {
 async function simpanKeDatabase(pool, poList) {
   const client = await pool.connect();
   const vendorIdCache = new Map();
-  let ok = 0;
+  let changed = 0;
+  let unchanged = 0;
   let fail = 0;
   try {
     await client.query('BEGIN');
@@ -272,7 +273,7 @@ async function simpanKeDatabase(pool, poList) {
           }
         }
 
-        await client.query(
+        const upsertResult = await client.query(
           `INSERT INTO purchasing_po
              (no_po, tgl_po, periode, kode, nama_pemasok, vendor_id, purchaser, tgl_perkiraan,
               tgl_bpb, limit_hari, status_r, status, mata_uang, revisi, jumlah_pesanan,
@@ -315,14 +316,16 @@ async function simpanKeDatabase(pool, poList) {
               OR purchasing_po.top IS DISTINCT FROM EXCLUDED.top
               OR purchasing_po.deskripsi_pajak IS DISTINCT FROM EXCLUDED.deskripsi_pajak
               OR purchasing_po.no_so IS DISTINCT FROM EXCLUDED.no_so
-              OR purchasing_po.no_pr IS DISTINCT FROM EXCLUDED.no_pr`,
+              OR purchasing_po.no_pr IS DISTINCT FROM EXCLUDED.no_pr
+           RETURNING no_po`,
           [
             po.no_po, po.tgl_po, po.periode, po.kode, po.nama_pemasok, vendorId, po.purchaser,
             po.tgl_perkiraan, po.tgl_bpb, po.limit_hari, po.status_r, po.status,
             po.mata_uang, po.revisi, po.jumlah_pesanan, po.top, po.deskripsi_pajak, po.no_so, po.no_pr
           ]
         );
-        ok += 1;
+        if (upsertResult.rowCount > 0) changed += 1;
+        else unchanged += 1;
         await client.query('RELEASE SAVEPOINT sp_po');
       } catch (insertError) {
         fail += 1;
@@ -338,7 +341,7 @@ async function simpanKeDatabase(pool, poList) {
          last_sync_message = $1,
          total_po = $2
        WHERE id = 1`,
-      [`Berhasil menyinkronkan ${ok} PO${fail ? `, ${fail} gagal` : ''}`, ok]
+      [`Sync selesai: ${changed} PO ditambahkan/diperbarui, ${unchanged} tidak berubah${fail ? `, ${fail} gagal` : ''}`, poList.length]
     );
 
     await client.query('COMMIT');
