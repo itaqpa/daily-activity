@@ -175,7 +175,13 @@ function groupPerPo(rows) {
   result.forEach((po) => {
     const statusLower = String(po.status || '').trim().toLowerCase();
 
-    if (statusLower === 'ditutup') {
+    // Status R mengukur ketepatan penerimaan, sedangkan Ditutup adalah
+    // status alur PO. PO yang sudah diterima tetap Ontime/Late walau ditutup.
+    if (po.tgl_bpb && po.tgl_perkiraan) {
+      const diff = hitungLimitHari(po.tgl_perkiraan, po.tgl_bpb);
+      po.limit_hari = diff >= 0 ? 0 : Math.abs(diff);
+      po.status_r = diff >= 0 ? 'Ontime' : 'Late';
+    } else if (statusLower === 'ditutup') {
       po.limit_hari = null;
       po.status_r = 'Cancelled';
     } else if (statusLower === 'diterima' || statusLower === 'sudah diterima') {
@@ -459,12 +465,14 @@ export default function purchasingRoutes(pool) {
       // memperbaiki nilai lama yang tertinggal setelah status PO berubah.
       const poRows = dataResult.rows.map((row) => {
         const status = String(row.status || '').trim().toLowerCase();
-        if (status === 'ditutup') return { ...row, limit_hari: null, status_r: 'Cancelled' };
         if (status === 'menunggu' || status === 'diproses') {
           return { ...row, limit_hari: null, status_r: '-' };
         }
 
         const limitHari = hitungLimitHari(row.tgl_perkiraan, row.tgl_bpb);
+        if (status === 'ditutup' && limitHari === null) {
+          return { ...row, limit_hari: null, status_r: 'Cancelled' };
+        }
         if (status === 'diterima' || status === 'sudah diterima') {
           if (limitHari === null) return { ...row, limit_hari: null, status_r: null };
           return {
