@@ -50,6 +50,7 @@ import PurchasingRegisterSml from './purchasing-dept/PurchasingRegisterSml';
 import PurchasingRencanaEvaluasi from './purchasing-dept/PurchasingRencanaEvaluasi';
 import PurchasingLaporanBulanan from './purchasing-dept/PurchasingLaporanBulanan';
 import PurchasingUserManagement from './purchasing-dept/PurchasingUserManagement';
+import PurchasingMasterPurchaser from './purchasing-dept/PurchasingMasterPurchaser';
 
 
 import CatatAktivitas from './marketing/pages/activities/CatatAktivitas';
@@ -182,6 +183,7 @@ function App() {
               <Route path="laporan-kpi/laporan-bulanan" element={<PurchasingLaporanBulanan />} />
               <Route path="laporan-kpi/kpi-activity-plan" element={<PurchasingPlaceholder />} />
               <Route path="user-management" element={<PurchasingUserManagement />} />
+              <Route path="master-purchaser" element={<PurchasingMasterPurchaser />} />
               <Route path="pengaturan" element={<PurchasingPlaceholder />} />
             </Route>
           </Route>

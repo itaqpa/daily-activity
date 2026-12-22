@@ -15,7 +15,7 @@ const COLUMNS = [
   { key: 'tgl_perkiraan', label: 'Tgl. Perkiraan', className: 'whitespace-nowrap' },
   { key: 'tgl_bpb', label: 'Tgl. BPB', className: 'whitespace-nowrap' },
   { key: 'limit_hari', label: 'Limit', className: 'text-right whitespace-nowrap' },
-  { key: 'status_r', label: 'Status R', className: 'text-center' },
+  { key: 'days_to_eta', label: 'Days To ETA', className: 'text-center whitespace-nowrap', filterable: false },
   { key: 'status', label: 'Status', className: 'text-center' },
   { key: 'mata_uang', label: 'Mata Uang', className: 'text-center' },
   { key: 'jumlah_pesanan', label: 'Jumlah Pesanan', className: 'text-right whitespace-nowrap' },
@@ -34,6 +34,33 @@ const formatTanggal = (value) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
+};
+
+const dateDayNumber = (value) => {
+  if (!value) return null;
+  const match = String(value).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  return Math.floor(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])) / 86400000);
+};
+
+const getDaysToEta = (row, now = new Date()) => {
+  const etaDay = dateDayNumber(row.tgl_perkiraan);
+  if (etaDay === null) return { label: '-', tone: 'bg-slate-50 text-slate-500 border-slate-200' };
+
+  if (row.tgl_bpb) {
+    const receivedDay = dateDayNumber(row.tgl_bpb);
+    if (receivedDay === null) return { label: '-', tone: 'bg-slate-50 text-slate-500 border-slate-200' };
+    const lateDays = receivedDay - etaDay;
+    return lateDays > 0
+      ? { label: `Terlambat ${lateDays} hari`, tone: 'bg-red-50 text-red-700 border-red-200' }
+      : { label: 'Ontime', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+  }
+
+  const todayDay = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+  const remainingDays = etaDay - todayDay;
+  if (remainingDays > 0) return { label: `Tiba dalam ${remainingDays} hari`, tone: 'bg-amber-50 text-amber-700 border-amber-200' };
+  if (remainingDays === 0) return { label: 'Tiba hari ini', tone: 'bg-amber-50 text-amber-700 border-amber-200' };
+  return { label: `Terlambat ${Math.abs(remainingDays)} hari`, tone: 'bg-red-50 text-red-700 border-red-200' };
 };
 
 const formatRupiah = (value) => {
@@ -55,16 +82,6 @@ const STATUS_STYLES = {
 };
 
 const getStatusStyle = (status) => STATUS_STYLES[String(status || '').toLowerCase()] || 'bg-slate-50 text-slate-600 border-slate-200';
-
-const STATUS_R_STYLES = {
-  ontime: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  late: 'bg-red-50 text-red-700 border-red-200',
-  cancelled: 'bg-slate-100 text-slate-600 border-slate-200'
-};
-
-const getStatusRStyle = (value) => STATUS_R_STYLES[String(value || '').toLowerCase()] || 'bg-slate-50 text-slate-400 border-slate-200';
-
-const getVisibleStatusR = (value) => value;
 
 export default function PurchasingDataPo() {
   const [search, setSearch] = useState('');
@@ -257,7 +274,7 @@ export default function PurchasingDataPo() {
       (safePage - 1) * pageSize + idx + 1,
       row.tgl_po || '', row.periode || '', row.no_po || '', row.revisi || '', row.kode || '',
       row.nama_pemasok || '', row.purchaser || '', row.tgl_perkiraan || '',
-      row.tgl_bpb || '', row.limit_hari ?? '', row.status_r || '', row.status || '',
+      row.tgl_bpb || '', row.limit_hari ?? '', getDaysToEta(row).label, row.status || '',
       row.mata_uang || '', row.jumlah_pesanan ?? '', row.top || '',
       row.deskripsi_pajak || '', row.no_so || '', row.no_pr || ''
     ].map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
@@ -369,9 +386,9 @@ export default function PurchasingDataPo() {
                     >
                       <span className="inline-flex items-center gap-1">
                         {col.label}
-                        <button type="button" onClick={(event) => openColumnFilter(col, event)} className={`po-filter-trigger ${activeFilter === col.key || selectedFilters[col.key]?.length ? 'text-teal-600' : 'text-slate-400'} hover:text-teal-600`} title={`Filter ${col.label}`} aria-label={`Filter ${col.label}`}>
+                        {col.filterable !== false && <button type="button" onClick={(event) => openColumnFilter(col, event)} className={`po-filter-trigger ${activeFilter === col.key || selectedFilters[col.key]?.length ? 'text-teal-600' : 'text-slate-400'} hover:text-teal-600`} title={`Filter ${col.label}`} aria-label={`Filter ${col.label}`}>
                           <Funnel className="w-3.5 h-3.5 fill-current" />
-                        </button>
+                        </button>}
                       </span>
                       {activeFilter === col.key && (
                         <div style={{ top: filterPosition.top, left: filterPosition.left }} className="po-filter-menu fixed z-[100] w-56 rounded-xl border border-slate-200 bg-white p-3 text-left normal-case font-normal shadow-xl">
@@ -449,13 +466,7 @@ export default function PurchasingDataPo() {
                     <td className="py-3 px-4 text-right text-slate-700 whitespace-nowrap">
                       {row.limit_hari === null || row.limit_hari === undefined ? '-' : `${row.limit_hari} hari`}
                     </td>
-                    <td className="py-3 px-4 text-center">
-                      {getVisibleStatusR(row.status_r) ? (
-                        <span className={`inline-flex items-center justify-center min-w-[4.5rem] px-2 py-0.5 rounded-full border text-xs font-bold ${getStatusRStyle(getVisibleStatusR(row.status_r))}`}>
-                          {getVisibleStatusR(row.status_r)}
-                        </span>
-                      ) : null}
-                    </td>
+                    <td className="py-3 px-4 text-center whitespace-nowrap"><span className={`inline-flex items-center justify-center rounded-full border px-2.5 py-1 text-xs font-semibold ${getDaysToEta(row).tone}`}>{getDaysToEta(row).label}</span></td>
                     <td className="py-3 px-4 text-center">
                       <span className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-bold ${getStatusStyle(row.status)}`}>
                         {row.status}
