@@ -41,6 +41,21 @@ async function sendJson(req, res, body) {
   res.type('json').send(json);
 }
 const cleanItems=l=>[...new Set((Array.isArray(l)?l:[]).map(v=>String(v).trim()).filter(v=>v&&v.length<=20))].slice(0,30);
+function soStats(rows) {
+  const quarter = d => (d ? d.slice(0,4) + ' T' + Math.ceil(Number(d.slice(5,7)) / 3) : null);
+  const bucket = () => ({ so:new Set(), rows:0, cust:new Set() });
+  const put = (b, r) => { b.so.add(r.no_so); b.rows += 1; b.cust.add(r.no_pelanggan || r.nama_pelanggan); };
+  const out = b => ({ so:b.so.size, rows:b.rows, customers:b.cust.size });
+  const per = new Map(), est = new Map(), pending = bucket(), unshipped = bucket(), all = new Set(), closed = bucket();
+  for (const r of rows) {
+    all.add(r.no_so);
+    if (r.terkirim && r.period) { if (!per.has(r.period)) per.set(r.period, bucket()); put(per.get(r.period), r); put(closed, r); }
+    else if (r.terkirim) put(pending, r);
+    else { const k = quarter(r.tgl_estimasi) || 'Tanpa estimasi'; if (!est.has(k)) est.set(k, bucket()); put(est.get(k), r); put(unshipped, r); }
+  }
+  const sorted = m => [...m].map(([period, b]) => ({ period, ...out(b) })).sort((a, b) => b.period.localeCompare(a.period));
+  return { total:all.size, closed:out(closed), pending:out(pending), unshipped:out(unshipped), periods:sorted(per), estimated:sorted(est) };
+}
 export function surveyRoutes(pool) {
   startAutoCutoff(pool);
   const r=Router();
@@ -104,7 +119,26 @@ export function surveyRoutes(pool) {
     }
     const ownForms=admin?forms:forms.filter(f=>summary.some(row=>row.customerNo===f.customer_no&&row.period===f.period));
     const templates=admin?(await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC')).rows.map(withQuestions):[];
-    await sendJson(req,res,{admin,can:req.survey.can,activeQuestions:(withQuestions((await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC LIMIT 1')).rows[0])||{}).questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync:await salesSyncInfo(pool),cutoffs:(await pool.query('SELECT c.id,c.period,c.cutoff_at,c.so_count,c.row_count,u.name AS by FROM kepuasan_cutoffs c LEFT JOIN users u ON u.id=c.cutoff_by ORDER BY c.cutoff_at DESC,c.id DESC')).rows})});
+    const activeTemplate=templates[0]||withQuestions((await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC LIMIT 1')).rows[0]);
+    await sendJson(req,res,{admin,can:req.survey.can,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync:await salesSyncInfo(pool),cutoffs:(await pool.query('SELECT c.id,c.period,c.cutoff_at,c.so_count,c.row_count,u.name AS by FROM kepuasan_cutoffs c LEFT JOIN users u ON u.id=c.cutoff_by ORDER BY c.cutoff_at DESC,c.id DESC')).rows})});
+  });
+  async function coverageRows(req){
+    let f={};try{f=JSON.parse(req.query.f||'{}')}catch{}
+    const list=v=>Array.isArray(v)?v.map(String):null,pv=list(f.pv),fs=list(f.fs),fc=list(f.fc),fp=list(f.fp);
+    const inPeriod=d=>!pv||(!!d&&(f.type==='Tahunan'?pv.includes(d.slice(0,4)):f.type==='Bulanan'?pv.includes(d.slice(0,7)):pv.includes(d.slice(0,4)+' T'+Math.ceil(Number(d.slice(5,7))/3))));
+    const rows=await loadSales(pool);
+    return rows.filter(x=>inPeriod(x.terkirim?x.tgl_pengiriman:x.tgl_estimasi)&&(!fs||fs.includes(x.nama_salesman))&&(!fc||fc.includes(String(x.no_pelanggan||x.nama_pelanggan)))&&(!fp||fp.includes(x.category_produk||'Lainnya')));
+  }
+  r.get('/master/coverage',async(req,res)=>{
+    if(!req.surveyAdmin)return res.sendStatus(403);
+    try{res.json({soStats:soStats(await coverageRows(req))})}catch(e){console.error('survey sales source:',e.message);sourceError(res)}
+  });
+  r.get('/master/coverage/detail',async(req,res)=>{
+    if(!req.surveyAdmin)return res.sendStatus(403);
+    const {group,period}=req.query,quarter=d=>d?d.slice(0,4)+' T'+Math.ceil(Number(d.slice(5,7))/3):null;
+    let rows;try{rows=await coverageRows(req)}catch(e){console.error('survey sales source:',e.message);return sourceError(res)}
+    rows=rows.filter(x=>group==='closed'?x.terkirim&&x.period&&(!period||x.period===period):group==='pending'?x.terkirim&&!x.period:group==='unshipped'?!x.terkirim&&(!period||(quarter(x.tgl_estimasi)||'Tanpa estimasi')===period):false);
+    await sendJson(req,res,{rows:rows.map(x=>({so:x.no_so,tglSo:x.tgl_so,noCustomer:x.no_pelanggan,customer:x.nama_pelanggan,sales:x.nama_salesman,barang:x.deskripsi_barang,jenis:x.category_produk||'Lainnya',kirim:x.tgl_pengiriman,estimasi:x.tgl_estimasi,period:x.period}))});
   });
   r.get('/master/rows',async(req,res)=>{
     if(!req.surveyAdmin)return res.sendStatus(403);
@@ -166,6 +200,15 @@ export function surveyRoutes(pool) {
     {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
     const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_forms WHERE id=$1 AND answers IS NULL AND token IS NOT NULL AND expires_at>now()',[req.params.id]);
     res.json({token:f?.token||null});
+  });
+  r.get('/forms/:id/input',need('create'),async(req,res)=>{
+    const {rows:[f]}=await pool.query('SELECT '+fields+',f.answers IS NOT NULL AS answered, CASE WHEN f.expires_at>now() THEN f.token END AS token'+tables+'WHERE f.id=$1',[req.params.id]);
+    if(!f)return res.sendStatus(404);
+    if(!(await canTouchForm(req,f)))return res.sendStatus(403);
+    if(f.answered)return res.status(409).json({error:'Form ini sudah diisi.'});
+    if(f.token)return res.json({token:f.token});
+    const {period,customer,sales,items,version,questions}=withQuestions(f);
+    res.json({form:{period,customer,sales,items,version,questions}});
   });
   r.post('/forms/:id/manual',need('create'),async(req,res)=>{
     const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);

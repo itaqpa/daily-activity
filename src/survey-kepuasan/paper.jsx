@@ -11,6 +11,72 @@ export const rangeText = p => {
 const DOT = '.......................................................';
 const nums = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
 
+const aspects = [
+  'Kesesuaian produk dengan spesifikasi yang dipesan',
+  'Konsistensi mutu dari satu pengiriman ke pengiriman berikutnya',
+  'Kelengkapan dokumen produk, misalnya datasheet, sertifikat material, atau TKDN',
+  'Kecepatan kami mengirim penawaran harga',
+  'Kemampuan teknis tim kami dalam merekomendasikan produk yang tepat',
+  'Kecepatan tim sales menanggapi pertanyaan atau permintaan',
+  'Ketepatan waktu pengiriman dibanding jadwal yang disepakati',
+  'Kondisi dan kelengkapan barang saat diterima',
+  'Penyelesaian keluhan (pilih TT bila belum pernah mengajukan keluhan)',
+  'Kesesuaian harga dengan manfaat yang diperoleh'
+];
+const aspectTitles = ['Kesesuaian dengan spesifikasi','Konsistensi mutu antar pengiriman','Kelengkapan dokumen','Kecepatan penawaran harga','Kemampuan teknis merekomendasikan produk','Kecepatan respons tim sales','Ketepatan waktu pengiriman','Kondisi dan kelengkapan barang','Penyelesaian keluhan','Kesesuaian harga dengan manfaat'];
+
+function isStandardSurvey(questions) {
+  const fields = questions.filter(q => q.type !== 'section');
+  const byId = Object.fromEntries(fields.map(q => [q.id, q]));
+  const scale = (q, perItem, tt) => q?.type === 'scale' && q.min === 1 && q.max === 5 && !!q.tt === tt && !!q.perItem === perItem;
+  return fields.length === 19 && scale(byId.items,true,true) && scale(byId.overall,false,false)
+    && aspectTitles.every((_, i) => scale(byId['a'+(i+1)],false,true))
+    && ['industry','role'].every(id => byId[id]?.type === 'choice' && byId[id].mode !== 'multi')
+    && byId.factors?.mode === 'multi' && byId.nps?.type === 'nps' && byId.comment?.type === 'long'
+    && byId.name?.type === 'text' && byId.contact?.type === 'text';
+}
+
+function standardBlocks(form, intro) {
+  const questions = Object.fromEntries(form.questions.map(q => [q.id, q]));
+  const cols = [...nums(1, 5), 'TT'];
+  const period = rangeText(form.period);
+  const aspectTable = (name, start, end) => ({
+    table: {
+      head: ['No.', name], cols,
+      rows: aspects.slice(start, end).map((title, i) => {
+        const saved = questions['a' + (start+i+1)].title;
+        return [String(start+i+5), saved === aspectTitles[start+i] ? title : saved];
+      }),
+      fields: aspects.slice(start, end).map((_, i) => 'a' + (start + i + 1))
+    }
+  });
+  const prompt = { p: ['Seberapa puas Bapak/Ibu dengan hal berikut?', ''] };
+  return [...intro,
+    { p: ['Skala penilaian:', ' 1 = sangat tidak puas · 2 = tidak puas · 3 = cukup · 4 = puas · 5 = sangat puas · TT = tidak tahu atau belum pernah mengalami'], soft: true },
+    { h2: 'A. Profil' },
+    { p: ['1. Nama perusahaan:', ' ' + form.customer] },
+    { p: ['', 'Nama kontak (opsional): '], field: 'name' },
+    { p: ['', 'Nomor WhatsApp atau email (opsional): '], field: 'contact' },
+    { p: ['2. Bidang industri', ' (pilih satu)'] }, { list: questions.industry.options, field: 'industry' },
+    { p: ['3. Peran Bapak/Ibu', ' (pilih satu)'] }, { list: questions.role.options, field: 'role' },
+    { h2: 'B. Produk' },
+    { p: ['4. Seberapa puas Bapak/Ibu dengan kinerja dan umur pakai produk berikut saat beroperasi?', ' Daftar ini berisi produk yang perusahaan Bapak/Ibu order pada ' + period + '. Pilih TT bila produk belum dipasang.'] },
+    { table: { head: ['Produk'], cols, rows: form.items.map(code => [code === 'NON GTE' ? itemName('GEQ') : code === 'EJR' ? 'Rubber Expansion Joint' : itemName(code)]), perItem: 'items' } },
+    prompt, aspectTable('Aspek produk', 0, 3),
+    { h2: 'C. Layanan' }, prompt, aspectTable('Aspek layanan', 3, 10),
+    { h2: 'D. Penilaian keseluruhan' },
+    { p: ['15. Secara keseluruhan, seberapa puas Bapak/Ibu dengan AQPA Indonesia?', ''] },
+    { table: { head: [], cols: nums(1, 5), rows: [[]], fields: ['overall'] } },
+    { p: ['16. Seberapa besar kemungkinan Bapak/Ibu merekomendasikan AQPA Indonesia kepada rekan atau perusahaan lain?', ' 0 = sangat tidak mungkin, 10 = sangat mungkin'] },
+    { table: { head: [], cols: nums(0, 10), rows: [[]], fields: ['nps'] } },
+    { p: ['17. Apa yang paling menentukan saat Bapak/Ibu memilih pemasok?', ' (pilih maksimal ' + questions.factors.max + ')'] },
+    { list: questions.factors.options, field: 'factors', max: questions.factors.max },
+    { p: ['18. Apa satu hal yang paling perlu kami perbaiki?', ' Bila ada nilai 1 atau 2 di atas, mohon ceritakan kejadiannya.'] }, { box: 1, field: 'comment' },
+    { p: ['', 'Terima kasih atas waktu dan masukan Bapak/Ibu.'] },
+    { sign: [form.sales || 'Tim Sales', 'Sales, AQPA Indonesia'] }
+  ];
+}
+
 export function paperBlocks(form) {
   const qs = form.questions || [], items = form.items || [];
   const period = rangeText(form.period);
@@ -20,6 +86,10 @@ export function paperBlocks(form) {
     { meta: [['Kepada', form.customer], ['Dari', (form.sales || 'Tim Sales') + ', AQPA Indonesia'], ['Periode', period]] },
     { p: ['', `Mohon waktu sekitar 5 menit untuk menilai produk dan layanan kami selama periode ${period}. Jawaban Bapak/Ibu kami pakai untuk memperbaiki mutu produk dan layanan.`] }
   ];
+  if (isStandardSurvey(qs)) {
+    B[1].meta[1][1] = (form.sales || 'Tim Sales') + ', Sales, AQPA Indonesia';
+    return standardBlocks(form, B);
+  }
   if (scale) {
     const parts = [];
     if (scale.minLabel) parts.push(scale.min + ' = ' + scale.minLabel);
@@ -27,39 +97,65 @@ export function paperBlocks(form) {
     if (!parts.length) parts.push('Pilih satu angka pada setiap baris');
     B.push({ p: ['Skala penilaian:', ' ' + parts.join(' · ') + ' · TT = tidak tahu atau belum pernah mengalami'], soft: 1 });
   }
-  let n = 0;
-  for (let i = 0; i < qs.length; i++) {
-    const q = qs[i];
-    if (q.type === 'section') { B.push({ h2: q.title }); continue; }
+  const headings = ['A. Profil','B. Produk','C. Layanan','D. Penilaian keseluruhan'];
+  const sections = headings.map(() => []);
+  let section, defaultGroup = 3;
+  for (const q of qs) {
+    if (q.type === 'section') {
+      section = q;
+      defaultGroup = /profil|tentang anda|identitas/i.test(q.title) ? 0 : /layanan/i.test(q.title) ? 2 : /produk/i.test(q.title) ? 1 : 3;
+      continue;
+    }
+    let group = defaultGroup;
+    if (['name','contact','role','industry'].includes(q.id)) group = 0;
+    else if (q.perItem || /^a[1-3]$/.test(q.id)) group = 1;
+    else if (/^a(?:[4-9]|10)$/.test(q.id)) group = 2;
+    sections[group].push({question:q,section});
+  }
+  let n = 1;
+  for (const [index, entries] of sections.entries()) {
+    B.push({ h2: headings[index] });
+    if (index === 0) B.push({p:['1. Nama perusahaan:', ' ' + form.customer]});
+    for (let i = 0; i < entries.length; i++) {
+    const {question:q,section:head} = entries[i];
+    if (head && head !== entries[i-1]?.section && head.title !== headings[index]) B.push({p:[head.title,head.help ? ' '+head.help : '']});
     if (q.type === 'scale' && !q.perItem) {
       const group = [];
-      while (i < qs.length && qs[i].type === 'scale' && !qs[i].perItem) group.push(qs[i++]);
+      while (i < entries.length) {
+        const next = entries[i].question;
+        if (entries[i].section !== head || next.type !== 'scale' || next.perItem || next.min !== q.min || next.max !== q.max || !!next.tt !== !!q.tt) break;
+        group.push(next);
+        i++;
+      }
       i--;
       const lo = group[0].min, hi = group[0].max, tt = group.some(g => g.tt);
-      B.push({ table: { head: ['No.', 'Pertanyaan'], cols: [...nums(lo, hi), ...(tt ? ['TT'] : [])], rows: group.map(g => [String(++n), g.title]) } });
+      B.push({ table: { head: ['No.', 'Pertanyaan'], cols: [...nums(lo, hi), ...(tt ? ['TT'] : [])], fields: group.map(g=>g.id), rows: group.map(g => [String(++n), [g.title,g.help].filter(Boolean).join(' ')]) } });
       continue;
     }
     n += 1;
     const title = n + '. ' + q.title;
     if (q.type === 'scale') {
       B.push({ p: [title, q.help ? ' ' + q.help : ''], keep: 1 });
-      B.push({ table: { head: ['Produk'], cols: [...nums(q.min, q.max), ...(q.tt ? ['TT'] : [])], rows: items.map(x => [itemName(x)]) } });
+      B.push({ table: { head: ['Produk'], cols: [...nums(q.min, q.max), ...(q.tt ? ['TT'] : [])], perItem: q.id, rows: items.map(x => [itemName(x)]) } });
     } else if (q.type === 'nps') {
       B.push({ p: [title, ' ' + [q.minLabel && '0 = ' + q.minLabel, q.maxLabel && '10 = ' + q.maxLabel].filter(Boolean).join(', ')], keep: 1 });
-      B.push({ table: { head: [], cols: nums(0, 10), rows: [[]] } });
+      B.push({ table: { head: [], cols: nums(0, 10), fields: [q.id], rows: [[]] } });
     } else if (q.type === 'desc') {
       B.push({ p: [title, q.help ? ' ' + q.help : ' (pilih satu)'], keep: 1 });
-      B.push({ list: (q.options || []).map(o => o.label) });
+      const cols = [...q.options.map(o=>o.label), ...(q.tt ? ['TT'] : [])];
+      if (q.perItem) B.push({ table: {head:['Produk'], cols, perItem:q.id, rows:items.map(x=>[itemName(x)])} });
+      else B.push({ list:cols, field:q.id });
     } else if (q.type === 'choice') {
       const many = q.mode === 'multi';
       B.push({ p: [title, ' ' + (q.help ? q.help + ' ' : '') + (many ? `(pilih maksimal ${q.max || (q.options || []).length})` : '(pilih satu)')], keep: 1 });
-      B.push({ list: q.options || [] });
+      B.push({ list: q.options || [], field:q.id, max:many ? q.max : undefined });
     } else if (q.type === 'text') {
       B.push({ p: [title, q.help ? ' ' + q.help : ''], keep: 1 });
-      B.push({ line: DOT });
+      B.push({ line: DOT, field:q.id, label:q.title });
     } else if (q.type === 'long') {
       B.push({ p: [title, q.help ? ' ' + q.help : ''], keep: 1 });
-      B.push({ box: 1 });
+      B.push({ box: 1, field:q.id, label:q.title });
+    }
     }
   }
   B.push({ p: ['', 'Terima kasih atas waktu dan masukan Bapak/Ibu.'] });
@@ -67,19 +163,28 @@ export function paperBlocks(form) {
   return B;
 }
 
-export function PaperForm({ form }) {
+export function PaperForm({ form, values = {}, change }) {
   return <div className="sk-paper">{paperBlocks(form).map((b, i) => {
     if (b.h1) return <h1 key={i}>{b.h1}</h1>;
     if (b.h2) return <h2 key={i}>{b.h2}</h2>;
     if (b.meta) return <div className="meta" key={i}>{b.meta.map(m => [<span key={m[0]}>{m[0]}</span>, <b key={m[0] + 'v'}>{m[1]}</b>])}</div>;
     if (b.sign) return <p key={i} style={{ marginTop: 16 }}>Hormat kami,<br /><b>{b.sign[0]}</b>, {b.sign[1]}</p>;
+    if (b.field && b.p) return <p key={i}><label>{b.p[1]}{change ? <input name={b.field} maxLength={100} value={values[b.field] || ''} onChange={e => change(b.field,e.target.value)}/> : values[b.field] || '………………………………'}</label></p>;
     if (b.p) return <p key={i} className={b.soft ? 'soft' : ''}><b>{b.p[0]}</b>{b.p[1]}</p>;
+    if (b.field && b.list) return <ul key={i}>{b.list.map(option => {
+      const value = values[b.field], selected = b.max ? (value || []).includes(option) : value === option;
+      return <li key={option}><label>{change ? <input type={b.max ? 'checkbox' : 'radio'} name={b.field} checked={selected} disabled={b.max && !selected && value.length >= b.max} onChange={() => change(b.field,b.max ? selected ? value.filter(x => x !== option) : [...value,option] : option)} /> : selected ? '☑' : '☐'} {option}{option === 'Lainnya' && !change ? ': ………………' : ''}</label></li>;
+    })}</ul>;
     if (b.list) return <ul key={i}>{b.list.map(x => <li key={x}>☐ {x}{x === 'Lainnya' ? ': ………………' : ''}</li>)}</ul>;
-    if (b.line) return <p key={i}>{b.line}</p>;
-    if (b.box) return <div className="bx" key={i} />;
+    if (b.line) return <p key={i}>{change ? <input name={b.field} aria-label={b.label} maxLength={100} value={values[b.field] || ''} onChange={e=>change(b.field,e.target.value)}/> : values[b.field] || b.line}</p>;
+    if (b.box) return b.field && change ? <textarea key={i} name={b.field} maxLength={2000} aria-label={b.label || 'Hal yang perlu diperbaiki'} value={values[b.field]} onChange={e=>change(b.field,e.target.value)}/> : <div className="bx" key={i}>{values[b.field]}</div>;
     const t = b.table;
     return <table key={i}><thead><tr>{t.head.map(h => <th key={h} className="l">{h}</th>)}{t.cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
-      <tbody>{t.rows.map((r, ri) => <tr key={ri}>{r.map((c, ci) => <td key={ci} className="l">{c}</td>)}{t.cols.map(c => <td key={c}>☐</td>)}</tr>)}</tbody></table>;
+      <tbody>{t.rows.map((r, ri) => {
+        const field = t.perItem || t.fields[ri];
+        const value = t.perItem ? values[field]?.[ri] : values[field];
+        return <tr key={ri}>{r.map((c, ci) => <td key={ci} className="l">{c}</td>)}{t.cols.map(c => <td key={c}>{change ? <input type="radio" name={t.perItem ? field+'-'+ri : field} aria-label={(r.at(-1) || field)+' · '+c} checked={String(value)===c} onChange={()=>change(field,t.perItem ? values[field].map((v,j)=>ri===j?c:v) : c)}/> : String(value)===c ? '☑' : '☐'}</td>)}</tr>;
+      })}</tbody></table>;
   })}</div>;
 }
 
@@ -93,7 +198,7 @@ function wordHtml(form) {
     if (b.h2) return `<h2 style="font-size:14pt;color:#17413e;margin:16pt 0 6pt">${esc(b.h2)}</h2>`;
     if (b.meta) return `<table style="width:100%;border-collapse:collapse;background:#eaf2ef;margin-bottom:10pt">${b.meta.map(m => `<tr><td style="padding:3px 8px;color:#5a6b68;width:70pt">${esc(m[0])}</td><td style="padding:3px 8px"><b>${esc(m[1])}</b></td></tr>`).join('')}</table>`;
     if (b.sign) return `<p style="margin-top:14pt">Hormat kami,<br><b>${esc(b.sign[0])}</b>, ${esc(b.sign[1])}</p>`;
-    if (b.p) return `<p style="margin:0 0 6pt${b.soft ? ';color:#5a6b68' : ''}"><b>${esc(b.p[0])}</b>${esc(b.p[1])}</p>`;
+    if (b.p) return `<p style="margin:0 0 6pt${b.soft ? ';color:#5a6b68' : ''}"><b>${esc(b.p[0])}</b>${esc(b.p[1] + (b.field ? DOT : ''))}</p>`;
     if (b.list) {
       const rows = [];
       for (let i = 0; i < b.list.length; i += 2) rows.push(`<tr>${[0, 1].map(j => { const x = b.list[i + j]; return `<td style="padding:2px 4px;width:50%;vertical-align:top">${x ? '&#9744; ' + esc(x) + (x === 'Lainnya' ? ': ................' : '') : ''}</td>`; }).join('')}</tr>`);
@@ -142,7 +247,7 @@ export async function pdf(form) {
       y += 3;
     }
     else if (b.sign) { need(16); para('', 'Hormat kami,'); para(b.sign[0] + ', ' + b.sign[1], ''); }
-    else if (b.p) para(b.p[0], b.p[1], b.soft);
+    else if (b.p) para(b.p[0], b.p[1] + (b.field ? DOT : ''), b.soft);
     else if (b.line) { need(8); doc.setFontSize(9.5); doc.setTextColor(...INK); doc.text(b.line, M, y + 3.4); y += 8; }
     else if (b.box) { need(26); doc.setDrawColor(...LINE); doc.setLineWidth(0.25); doc.roundedRect(M, y, W, 22, 1.5, 1.5); y += 26; }
     else if (b.list) {

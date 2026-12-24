@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiUrl } from '../api';
 import { ratings, LOW, periodLabel, itemName, toMap } from './scoring';
+import { PaperForm } from './paper';
 import './survey.css';
 
 export async function request(path, body) {
@@ -30,7 +31,6 @@ function Chips({options,value,onChange,multi,max,name,tt}){
   return <div className="chips">{list.map(o=>{const on=multi?value.includes(o):value===o;
     return <label key={o}><input type={multi?'checkbox':'radio'} name={name} checked={on} disabled={multi&&!on&&value.length>=max} onChange={e=>onChange(multi?(e.target.checked?[...value,o]:value.filter(x=>x!==o)):o)}/><span>{o==='TT'?'TT · Tidak tahu':o}</span></label>})}</div>;
 }
-const wide=q=>q.type==='nps'||q.type==='long'||q.type==='text'||q.type==='choice';
 function Field({q,items,value,onChange,miss,box,compact,solo}){
   const set=(i,v)=>onChange(value.map((x,j)=>j===i?v:x));
   const rated=q.type==='scale'||q.type==='desc';
@@ -63,14 +63,14 @@ function Gasket({done,total}){
     {Array.from({length:n},(_,i)=><circle key={i} cx="110" cy="110" r={(a+st*(i+.5)).toFixed(2)} fill="none" strokeWidth={(st*.68).toFixed(2)} stroke={i<done?(i%2?'#dcc79e':'#f0e4c8'):'#2b5a55'} style={{transition:'stroke .5s'}}/>)}
     <circle cx="110" cy="110" r="39" fill="#17413e" stroke="url(#qfmt)" strokeWidth="7"/><text x="110" y="117" textAnchor="middle" fill="#fff" fontFamily="Marcellus,Georgia,serif" fontSize="21">{done}/{total}</text></svg>;
 }
-export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,note}) {
+export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView=false}) {
   const {questions,items}=form;
   const [a,set]=useState(()=>({...initialAnswers(questions,items),...(readOnly&&form.answers?toMap(form.answers):{})}));
   const [busy,working]=useState(false),[error,fail]=useState(''),[miss,setMiss]=useState(()=>new Set());
   const real=questions.filter(q=>q.type!=='section');
   const low=real.some(q=>(q.type==='scale'||q.type==='desc')&&ratings(q,a[q.id],items).some(r=>r.score!==null&&r.score<=LOW));
   const need=q=>q.required||(q.type==='long'&&q.requiredIfLow&&low);
-  const units=real.filter(need).flatMap(q=>(q.perItem&&(q.type==='scale'||q.type==='desc'))?items.map((_,i)=>({k:q.id+':'+i,ok:a[q.id][i]!==''})):[{k:q.id,ok:filled(a[q.id])}]);
+  const units=real.filter(need).flatMap(q=>(q.perItem&&(q.type==='scale'||q.type==='desc'))?items.map((_,i)=>({k:q.id+':'+i,ok:filled(a[q.id]?.[i])})):[{k:q.id,ok:filled(a[q.id])}]);
   const done=units.filter(u=>u.ok).length;
   const change=(id,v)=>{set(prev=>({...prev,[id]:v}));setMiss(m=>{if(!m.size)return m;const n=new Set([...m].filter(k=>k.split(':')[0]!==id));return n})};
   const groups=[];
@@ -78,18 +78,33 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,note}) {
   async function submit(e){
     e.preventDefault();
     const m=units.filter(u=>!u.ok).map(u=>u.k);
-    if(m.length){setMiss(new Set(m));fail('Masih ada '+m.length+' isian wajib yang belum diisi.');setTimeout(()=>document.querySelector('.qf2 fieldset.miss')?.scrollIntoView({block:'center',behavior:'smooth'}),30);return}
+    if(m.length){
+      setMiss(new Set(m));
+      fail('Masih ada '+m.length+' isian wajib yang belum diisi.');
+      if(customerView)setTimeout(()=>document.querySelector('.qf2 fieldset.miss')?.scrollIntoView({block:'center',behavior:'smooth'}),30);
+      else {
+        const field=e.currentTarget.elements.namedItem(m[0].replace(':','-'));
+        (field?.[0] || field)?.focus?.();
+      }
+      return;
+    }
     fail('');if(preview)return;
     working(true);try{await onSubmit({v:2,a})}catch(err){fail(err.message)}finally{working(false)}
   }
-  return <div className={'qf2'+(preview||readOnly?' embed':'')+(readOnly?' ro':'')}>
+  if (!customerView) {
+    const paper = <PaperForm form={form} values={a} change={readOnly ? undefined : change}/>;
+    return <div className="sk-paperwrap">{readOnly ? paper : <form className="sk-paper-entry" onSubmit={submit}>
+      {paper}
+      <div className="sk-actions"><span role="alert">{error}</span>{onCancel && <button type="button" onClick={onCancel}>Kembali</button>}
+        <button className="sk-btn-primary" disabled={busy}>{busy ? 'Mengirim…' : 'Kirim jawaban'}</button></div>
+    </form>}</div>;
+  }
+  return <div className="qf2">
     <aside><h1>Survei Kepuasan Pelanggan</h1><Gasket done={done} total={units.length}/>
       <dl><div><dt>Untuk</dt><dd>{form.customer}</dd></div>{form.sales&&<div><dt>Dari</dt><dd>{form.sales}, AQPA Indonesia</dd></div>}<div><dt>Periode</dt><dd>{periodLabel(form.period)}</dd></div></dl>
       <p className="in">Masukan Anda kami pakai untuk memperbaiki mutu produk dan layanan.</p>
       <p className="lg">Pilih nilai pada jalur titik. TT berarti tidak tahu atau belum pernah mengalami.</p></aside>
     <form onSubmit={submit} noValidate>
-      {readOnly&&<p className="demo ro-note">{note}</p>}
-      {preview&&<p className="demo">Pratinjau dengan data contoh. Jawaban tidak disimpan.</p>}
       <div className="two">{groups.map((g,i)=>{
         const box=!!g.head?.box,compact=g.list.length>1&&g.list.every(q=>q.type==='text'||(q.type==='choice'&&q.mode==='dropdown')),solo=g.list.length===1&&['choice','long'].includes(g.list[0].type)&&!!g.head;
         const size=g.list.reduce((n,q)=>n+((q.type==='scale'||q.type==='desc')&&q.perItem?items.length:1),0);
@@ -103,6 +118,39 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,note}) {
 export function PublicSurvey(){
   const [form,set]=useState(null),[msg,message]=useState('Memuat formulir…');
   const token=location.hash.slice(1);
-  useEffect(()=>{request('public',{token}).then(f=>Array.isArray(f?.questions)?set(f):message('Server survei belum diperbarui. Restart server (npm run server:dev), lalu muat ulang halaman ini.')).catch(e=>message(e.message))},[token]);
-  return <main className="sk sk-public">{form?<AnswerForm form={form} onSubmit={async answers=>{await request('public',{token,answers});set(null);message('Terima kasih. Jawaban Anda sudah tersimpan.')}}/>:<section className="sk-panel sk-msg"><h1>Survei Kepuasan Pelanggan</h1><p>{msg}</p></section>}</main>;
+  const formId=new URLSearchParams(location.search).get('form');
+  const staffEntry=!token && !!formId;
+  useEffect(()=>{
+    let current=true;
+    async function load(){
+      let survey;
+      if(staffEntry){
+        const link=await request('forms/'+encodeURIComponent(formId)+'/token',{});
+        if(!current)return;
+        if(link.token){
+          window.location.replace('/survei-pelanggan#'+encodeURIComponent(link.token));
+          return;
+        }
+        const data=await request('master');
+        if(!current)return;
+        survey=data.forms?.find(f=>f.id===formId);
+        if(!survey)throw new Error('Form ini tidak ditemukan di daftar survei Anda.');
+        if(survey.answers)throw new Error('Form ini sudah diisi.');
+      }else{
+        survey=await request('public',{token});
+      }
+      if(!current)return;
+      if(Array.isArray(survey?.questions))set(survey);
+      else message('Form survei tidak tersedia.');
+    }
+    load().catch(e=>{if(current)message(e.message)});
+    return ()=>{current=false};
+  },[staffEntry,formId,token]);
+  async function submit(answers){
+    if(staffEntry)await request('forms/'+encodeURIComponent(formId)+'/manual',{answers});
+    else await request('public',{token,answers});
+    set(null);
+    message('Terima kasih. Jawaban Anda sudah tersimpan.');
+  }
+  return <main className="sk sk-public">{form?<AnswerForm form={form} customerView={!staffEntry} onSubmit={submit}/>:<section className="sk-panel sk-msg"><h1>Survei Kepuasan Pelanggan</h1><p>{msg}</p></section>}</main>;
 }
