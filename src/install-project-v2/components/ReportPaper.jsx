@@ -26,7 +26,7 @@ const CSS = `
 .rp-paper .kpi{border:1px solid #d6dde3;border-radius:10px;padding:12px 14px;background:#fff}
 .rp-paper .kpi .l,.rp-paper .kpi .s{font-size:13px;color:#566572}
 .rp-paper .kpi .v{font-family:'Barlow Semi Condensed','Arial Narrow',Arial,sans-serif;font-size:clamp(16px,1.5vw,21px);font-weight:700;line-height:1.15;overflow-wrap:anywhere}
-.rp-paper .kpi.good .v{color:#1d7a3a}.rp-paper .kpi.badv .v{color:#b42318}
+.rp-paper .kpi.good .v{color:#164a6e}.rp-paper .kpi.badv .v{color:#b42318}
 .rp-paper .scroll{overflow-x:auto}
 .rp-paper table{border-collapse:collapse;width:100%;font-size:14px}
 .rp-paper th,.rp-paper td{padding:8px 10px;border-bottom:1px solid #d6dde3;text-align:left;vertical-align:middle}

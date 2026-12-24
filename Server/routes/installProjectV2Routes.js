@@ -170,7 +170,7 @@ async function hydrateProject(client, row) {
     client.query('SELECT id, line_id, code, product, area, qty::float, satuan, bobot::float, start_date::text AS start, days FROM install_v2_baseline_lines WHERE project_id = $1 ORDER BY code', [pid]),
     client.query('SELECT id, source, level, qty, days FROM install_v2_mp_plan WHERE project_id = $1', [pid]),
     client.query('SELECT kategori, amount::float FROM install_v2_cost_plan WHERE project_id = $1', [pid]),
-    client.query('SELECT id, name, source, level FROM install_v2_manpower WHERE project_id = $1', [pid]),
+    client.query('SELECT id, name, source, level, active_from::text AS active_from, active_until::text AS active_until FROM install_v2_manpower WHERE project_id = $1', [pid]),
     client.query('SELECT id, name FROM install_v2_teams WHERE project_id = $1', [pid]),
     client.query('SELECT tm.team_id, tm.manpower_id FROM install_v2_team_members tm JOIN install_v2_teams t ON t.id = tm.team_id WHERE t.project_id = $1', [pid])
   ]);
@@ -200,6 +200,33 @@ async function hydrateProject(client, row) {
     name: t.name,
     members: membersByTeam[t.id] || []
   }));
+  const manpowerById = new Map(mpRes.rows.map(m => [m.id, m]));
+  const plannedIds = new Set(mpPlanRes.rows.filter(r => manpowerById.has(r.id)).map(r => r.id));
+  if (plannedIds.size === 0 && mpPlanRes.rows.length > 0) {
+    // Older projects stored headcount by source/level. Resolve those planned
+    // counts to people once in memory, leaving remaining people as runtime adds.
+    for (const plan of mpPlanRes.rows) {
+      const alreadyPlanned = [...plannedIds].filter(id => {
+        const m = manpowerById.get(id);
+        return m?.source === plan.source && m?.level === plan.level;
+      }).length;
+      const needed = Math.max(0, (Number(plan.qty) || 0) - alreadyPlanned);
+      const candidates = mpRes.rows.filter(m => m.source === plan.source && m.level === plan.level && !plannedIds.has(m.id) && !m.active_from);
+      candidates.slice(0, needed).forEach(m => plannedIds.add(m.id));
+    }
+  } else if (mpPlanRes.rows.length === 0) {
+    mpRes.rows.filter(m => !m.active_from).forEach(m => plannedIds.add(m.id));
+  }
+  const personPlans = mpRes.rows.filter(m => plannedIds.has(m.id)).map(m => {
+    const prior = mpPlanRes.rows.find(r => r.source === m.source && r.level === m.level);
+    return {
+      id: m.id,
+      source: m.source,
+      level: m.level,
+      qty: 1,
+      days: prior?.days || row.est_days || 30
+    };
+  });
 
   return {
     id: row.id,
@@ -218,7 +245,7 @@ async function hydrateProject(client, row) {
     lines,
     manpower: mpRes.rows,
     teams,
-    mpPlan: mpPlanRes.rows,
+    mpPlan: personPlans,
     costPlan,
     baseline: row.baseline_ts ? { ts: Number(row.baseline_ts), lines: baseRes.rows } : null,
     summary: {
@@ -451,8 +478,8 @@ router.put('/projects/:id', async (req, res) => {
     if (Array.isArray(p.manpower)) {
       for (const m of p.manpower) {
         await client.query(
-          'INSERT INTO install_v2_manpower (id, project_id, name, source, level) VALUES ($1, $2, $3, $4, $5)',
-          [m.id, pid, m.name || '', m.source === 'External' ? 'External' : 'Internal', m.level || 'Helper']
+          'INSERT INTO install_v2_manpower (id, project_id, name, source, level, active_from, active_until) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [m.id, pid, m.name || '', m.source === 'External' ? 'External' : 'Internal', m.level || 'Helper', m.active_from || null, m.active_until || null]
         );
       }
     }
@@ -512,7 +539,7 @@ router.get('/projects/:id/days', async (req, res) => {
 
     for (const d of daysRes.rows) {
       const dateStr = toDateStr(d.date);
-      const [dtRes, dtmRes, dtlRes, progRes, jpRes, lvRes, hseRes, costRes, revRes] = await Promise.all([
+      const [dtRes, dtmRes, dtlRes, progRes, jpRes, lvRes, hseRes, costRes, revRes, mpStatusRes] = await Promise.all([
         pool.query('SELECT id, team_id, hours::float FROM install_v2_day_teams WHERE day_id = $1', [d.id]),
         pool.query('SELECT dtm.day_team_id, dtm.manpower_id FROM install_v2_day_team_members dtm JOIN install_v2_day_teams dt ON dt.id = dtm.day_team_id WHERE dt.day_id = $1', [d.id]),
         pool.query('SELECT dtl.day_team_id, dtl.line_id FROM install_v2_day_team_lines dtl JOIN install_v2_day_teams dt ON dt.id = dtl.day_team_id WHERE dt.day_id = $1', [d.id]),
@@ -521,7 +548,8 @@ router.get('/projects/:id/days', async (req, res) => {
         pool.query('SELECT manpower_id, level FROM install_v2_day_level_overrides WHERE day_id = $1', [d.id]),
         pool.query('SELECT manpower_id, scope_type, line_id FROM install_v2_day_hse_scopes WHERE day_id = $1', [d.id]),
         pool.query('SELECT id, no, kategori, deskripsi AS desc, qty::float, price::float FROM install_v2_day_costs WHERE day_id = $1', [d.id]),
-        pool.query('SELECT rev, rev_at, cuaca, catatan, kendala, besok FROM install_v2_day_revisions WHERE day_id = $1 ORDER BY rev', [d.id])
+        pool.query('SELECT rev, rev_at, cuaca, catatan, kendala, besok FROM install_v2_day_revisions WHERE day_id = $1 ORDER BY rev', [d.id]),
+        pool.query('SELECT manpower_id, status FROM install_v2_day_manpower_status WHERE day_id = $1', [d.id])
       ]);
 
       const memByDt = {}, lineByDt = {};
@@ -556,6 +584,9 @@ router.get('/projects/:id/days', async (req, res) => {
         }
       });
 
+      const mpStatus = {};
+      mpStatusRes.rows.forEach(r => { mpStatus[r.manpower_id] = r.status; });
+
       const revs = revRes.rows.map(r => ({
         rev: r.rev,
         ts: Number(r.rev_at),
@@ -570,6 +601,7 @@ router.get('/projects/:id/days', async (req, res) => {
         act: {},
         lv,
         hse,
+        mpStatus,
         costs: costRes.rows,
         cuaca: d.cuaca,
         catatan: d.catatan,
@@ -730,6 +762,7 @@ router.put('/projects/:id/days/:date', async (req, res) => {
       client.query('DELETE FROM install_v2_day_job_prog WHERE day_id = $1', [actualDayId]),
       client.query('DELETE FROM install_v2_day_level_overrides WHERE day_id = $1', [actualDayId]),
       client.query('DELETE FROM install_v2_day_hse_scopes WHERE day_id = $1', [actualDayId]),
+      client.query('DELETE FROM install_v2_day_manpower_status WHERE day_id = $1', [actualDayId]),
       client.query('DELETE FROM install_v2_day_costs WHERE day_id = $1', [actualDayId]),
       client.query('DELETE FROM install_v2_day_revisions WHERE day_id = $1', [actualDayId])
     ]);
@@ -764,6 +797,12 @@ router.put('/projects/:id/days/:date', async (req, res) => {
     for (const [mid, level] of Object.entries(d.lv || {})) {
       if (level) {
         await client.query('INSERT INTO install_v2_day_level_overrides (day_id, manpower_id, level) VALUES ($1, $2, $3)', [actualDayId, mid, level]);
+      }
+    }
+
+    for (const [mid, status] of Object.entries(d.mpStatus || {})) {
+      if (status === 'off' || status === 'finished') {
+        await client.query('INSERT INTO install_v2_day_manpower_status (day_id, manpower_id, status) VALUES ($1, $2, $3)', [actualDayId, mid, status]);
       }
     }
 

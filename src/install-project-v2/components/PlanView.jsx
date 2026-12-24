@@ -356,7 +356,9 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
     return v ? { rate: num(v.rate), ot: num(v.ot) } : { rate: 0, ot: 0 };
   };
 
-  const mpRows = (p?.mpPlan || []).map((r) => {
+  const mpRows = (p?.mpPlan || []).map((plan) => {
+    const m = (p?.manpower || []).find((person) => person.id === plan.id) || {};
+    const r = { ...m, ...plan, qty: 1, days: plan.days || p.reg?.estDays || 30 };
     const rt = rateOf(r.source, r.level);
     const md = num(r.qty) * num(r.days);
     return { ...r, rate: rt.rate, ot: rt.ot, mandays: md, cost: md * rt.rate };
@@ -367,17 +369,27 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
 
   const addMpPlan = () => {
     const lv = masterLevels[0] || { source: 'Internal', level: 'Helper' };
-    const next = [...(p.mpPlan || []), { id: rid('r'), source: lv.source, level: lv.level, qty: 1, days: p.reg.estDays || 30 }];
-    persistProject({ ...p, mpPlan: next });
+    const id = rid('m');
+    const person = { id, name: '', source: lv.source, level: lv.level };
+    const next = [...(p.mpPlan || []), { id, source: lv.source, level: lv.level, qty: 1, days: p.reg.estDays || 30 }];
+    persistProject({ ...p, mpPlan: next, manpower: [...(p.manpower || []), person] });
   };
 
   const updateMpPlan = (id, patch, debounce = false) => {
-    const next = (p.mpPlan || []).map((r) => (r.id === id ? { ...r, ...patch } : r));
-    persistProject({ ...p, mpPlan: next }, '', { debounce });
+    const manpower = (p.manpower || []).map((m) => m.id === id ? { ...m, ...patch } : m);
+    const currentPerson = manpower.find((m) => m.id === id);
+    const existingPlan = (p.mpPlan || []).find((r) => r.id === id);
+    const next = existingPlan
+      ? (p.mpPlan || []).map((r) => (r.id === id ? { ...r, ...patch, qty: 1 } : r))
+      : [...(p.mpPlan || []), { id, source: currentPerson?.source || 'Internal', level: currentPerson?.level || 'Helper', qty: 1, days: p.reg?.estDays || 30, ...patch }];
+    persistProject({ ...p, mpPlan: next, manpower }, '', { debounce });
   };
 
   const deleteMpPlan = (id) => {
-    persistProject({ ...p, mpPlan: (p.mpPlan || []).filter((r) => r.id !== id) });
+    const mpPlan = (p.mpPlan || []).filter((r) => r.id !== id);
+    const manpower = (p.manpower || []).filter((m) => m.id !== id);
+    const teams = (p.teams || []).map((t) => ({ ...t, members: (t.members || []).filter((mid) => mid !== id) }));
+    persistProject({ ...p, mpPlan, manpower, teams });
   };
 
   // Cost Plan
@@ -1142,7 +1154,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                   >
                     {openSec.mp ? <ChevronUp className="w-4 h-4 text-slate-400 mt-0.5" /> : <ChevronDown className="w-4 h-4 text-slate-400 mt-0.5" />}
                     <div>
-                      <h3 className="font-bold text-sm">Kebutuhan Level Manpower</h3>
+                      <h3 className="font-bold text-sm">Roster manpower rencana</h3>
                       <p className={`text-xs ${dark ? 'text-slate-400' : 'text-slate-500'}`}>
                         Rate mengikuti Master Data dan otomatis dihitung ke Rencana Biaya.
                       </p>
@@ -1158,7 +1170,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                       dark ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/30' : 'bg-sky-600 text-white hover:bg-sky-700'
                     }`}
                   >
-                    + Tambah Level
+                    + Tambah Manpower
                   </button>
                 </div>
 
@@ -1198,6 +1210,10 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                             dark ? 'border-slate-800 bg-slate-950/40' : 'border-slate-200 bg-slate-50/50'
                           }`}
                         >
+                          <label className="block text-[10px] space-y-0.5">
+                            <span className="text-slate-400">Nama manpower</span>
+                            <input type="text" value={r.name || ''} placeholder="Nama sesuai roster plan..." onChange={(e) => updateMpPlan(r.id, { name: e.target.value }, true)} className={`w-full px-2 py-1 rounded-lg border text-xs outline-none ${inputCls}`} />
+                          </label>
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 flex-1 min-w-0">
                               <select
@@ -1223,16 +1239,6 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                           </div>
 
                           <div className="grid grid-cols-2 gap-2">
-                            <label className="block text-[10px] space-y-0.5">
-                              <span className="text-slate-400">Jumlah (orang)</span>
-                              <input
-                                type="number"
-                                min="0"
-                                value={r.qty}
-                                onChange={(e) => updateMpPlan(r.id, { qty: parseInt(e.target.value, 10) || 0 }, true)}
-                                className={`w-full px-2 py-1 rounded-lg border text-xs font-mono outline-none ${inputCls}`}
-                              />
-                            </label>
                             <label className="block text-[10px] space-y-0.5">
                               <span className="text-slate-400">Hari Kerja</span>
                               <input
@@ -1278,9 +1284,9 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                   <table className="w-full text-xs text-left border-collapse">
                     <thead className={`sticky top-0 z-10 ${dark ? 'bg-[#0f172a]' : 'bg-white'}`}>
                       <tr className={`border-b font-mono uppercase text-[10px] ${dark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'}`}>
+                        <th className="py-2 px-2">Nama</th>
                         <th className="py-2 px-2">Source</th>
                         <th className="py-2 px-2">Level</th>
-                        <th className="py-2 px-2">Jumlah (orang)</th>
                         <th className="py-2 px-2">Hari Kerja</th>
                         <th className="py-2 px-2 text-right">Rate / 8 jam</th>
                         <th className="py-2 px-2 text-right">Lembur / jam</th>
@@ -1299,6 +1305,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                       ) : (
                         mpRows.map((r) => (
                           <tr key={r.id}>
+                            <td className="py-2 px-2"><input type="text" value={r.name || ''} placeholder="Nama manpower" onChange={(e) => updateMpPlan(r.id, { name: e.target.value }, true)} className={`w-36 px-2 py-1.5 rounded-lg border text-xs outline-none ${inputCls}`} /></td>
                             <td className="py-2 px-2">
                               <select
                                 value={r.source}
@@ -1318,15 +1325,6 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                   <option key={lv} value={lv}>{lv}</option>
                                 ))}
                               </select>
-                            </td>
-                            <td className="py-2 px-2">
-                              <input
-                                type="number"
-                                min="0"
-                                value={r.qty}
-                                onChange={(e) => updateMpPlan(r.id, { qty: parseInt(e.target.value, 10) || 0 }, true)}
-                                className={`w-20 px-2 py-1.5 rounded-lg border text-xs font-mono outline-none ${inputCls}`}
-                              />
                             </td>
                             <td className="py-2 px-2">
                               <input
@@ -1353,8 +1351,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                     {mpRows.length > 0 && (
                       <tfoot>
                         <tr className={`font-bold border-t ${dark ? 'border-slate-700 bg-slate-900/50' : 'border-slate-200 bg-slate-50'}`}>
-                          <td colSpan={2} className="py-2 px-2">Total</td>
-                          <td className="py-2 px-2 font-mono">{fmtNum(totalMpQty)} orang</td>
+                          <td colSpan={3} className="py-2 px-2">Total · {fmtNum(totalMpQty)} orang</td>
                           <td></td>
                           <td></td>
                           <td></td>

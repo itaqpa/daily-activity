@@ -1,11 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import {
   Users,
   UserPlus,
   Trash2,
-  ChevronLeft,
-  ChevronRight,
   ShieldCheck,
   Plus
 } from 'lucide-react';
@@ -35,9 +33,29 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
   const [mpForm, setMpForm] = useState({ name: '', source: 'Internal', level: 'Leader' });
   const [teamName, setTeamName] = useState('');
   const [saving, setSaving] = useState(false);
+  const selectedDateRef = useRef(null);
 
   const masterLevels = master?.levels || [];
   const levelNames = (src) => [...new Set(masterLevels.filter((v) => !src || v.source === src).map((v) => v.level))];
+
+  const calendar = useMemo(() => {
+    const start = isDate(p.reg?.estStart) ? p.reg.estStart : (Object.keys(days || {}).sort()[0] || date);
+    const planEnd = isDate(p.reg?.estStart)
+      ? addDays(p.reg.estStart, Math.max(1, parseInt(p.reg?.estDays, 10) || 1) - 1)
+      : start;
+    const savedEnd = Object.keys(days || {}).sort().pop() || '';
+    const end = [planEnd, savedEnd, date].filter(isDate).sort().pop() || date;
+    const dates = [];
+    for (let current = start; current <= end && dates.length < 366; current = addDays(current, 1)) dates.push(current);
+    if (!dates.includes(date)) dates.push(date);
+    const selectedIndex = Math.max(0, dates.indexOf(date));
+    const startIndex = Math.max(0, Math.min(Math.max(0, dates.length - 5), selectedIndex - 2));
+    return { dates, end, startIndex, visibleDates: dates.slice(startIndex, startIndex + 5) };
+  }, [p.reg?.estStart, p.reg?.estDays, days, date]);
+
+  useEffect(() => {
+    selectedDateRef.current?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [date]);
 
   useEffect(() => {
     setP(clone(project));
@@ -74,7 +92,7 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
   // Current day record (or auto-copied from previous day)
   const prevDayKey = useMemo(() => {
     return Object.keys(days || {})
-      .filter((k) => k < date && (days[k]?.teams || []).some((t) => (t.members || []).length > 0))
+      .filter((k) => k < date)
       .sort()
       .pop() || '';
   }, [days, date]);
@@ -82,8 +100,9 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
   const currentDay = useMemo(() => {
     if (days && days[date]) return clone(days[date]);
     const prev = prevDayKey ? days[prevDayKey] : null;
+    const prevFinished = new Set(Object.entries(prev?.mpStatus || {}).filter(([, status]) => status === 'finished').map(([mid]) => mid));
     const teams = prev
-      ? clone(prev.teams || []).filter((t) => (p.teams || []).some((pt) => pt.id === t.teamId))
+      ? clone(prev.teams || []).filter((t) => (p.teams || []).some((pt) => pt.id === t.teamId)).map((t) => ({ ...t, members: (t.members || []).filter((mid) => !prevFinished.has(mid)) }))
       : (p.teams || []).map((t) => ({ teamId: t.id, members: [...(t.members || [])], lines: [], hours: 8 }));
     (p.teams || []).forEach((t) => {
       if (!teams.some((x) => x.teamId === t.id)) teams.push({ teamId: t.id, members: [], lines: [], hours: 8 });
@@ -96,6 +115,7 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
       act: {},
       lv: prev ? clone(prev.lv || {}) : {},
       hse: prev ? clone(prev.hse || {}) : {},
+      mpStatus: prev ? Object.fromEntries(Object.entries(prev.mpStatus || {}).filter(([, status]) => status === 'finished')) : {},
       costs: [],
       cuaca: '',
       catatan: '',
@@ -119,7 +139,7 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
 
   const levelCounts = useMemo(() => {
     const cnt = {};
-    (p.manpower || []).forEach((m) => {
+    (p.manpower || []).filter((m) => (!m.active_from || m.active_from <= date) && currentDay.mpStatus?.[m.id] !== 'finished' && (!m.active_until || date <= m.active_until)).forEach((m) => {
       const k = `${m.source} · ${levelOn(currentDay, m.id)}`;
       cnt[k] = (cnt[k] || 0) + 1;
     });
@@ -129,22 +149,23 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
   const handleAddMp = () => {
     const name = mpForm.name.trim();
     if (!name) return;
-    if ((p.manpower || []).some((m) => m.name.toLowerCase() === name.toLowerCase())) return;
+    const existing = (p.manpower || []).find((m) => m.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      if (currentDay.mpStatus?.[existing.id] !== 'finished' && !(existing.active_until && date > existing.active_until)) return;
+      const nextDay = clone(currentDay);
+      nextDay.mpStatus = { ...(nextDay.mpStatus || {}) };
+      delete nextDay.mpStatus[existing.id];
+      updateDayAndSave(nextDay);
+      persistProject({ ...p, manpower: (p.manpower || []).map((m) => m.id === existing.id ? { ...m, active_until: null } : m) });
+      setMpForm({ ...mpForm, name: '' });
+      return;
+    }
     const lv = levelNames(mpForm.source).includes(mpForm.level) ? mpForm.level : (levelNames(mpForm.source)[0] || 'Helper');
     const nextP = {
       ...p,
-      manpower: [...(p.manpower || []), { id: rid('m'), name, source: mpForm.source, level: lv }]
+      manpower: [...(p.manpower || []), { id: rid('m'), name, source: mpForm.source, level: lv, active_from: date, active_until: null }]
     };
     setMpForm({ ...mpForm, name: '' });
-    persistProject(nextP);
-  };
-
-  const handleDeleteMp = (mid) => {
-    const nextP = {
-      ...p,
-      manpower: (p.manpower || []).filter((m) => m.id !== mid),
-      teams: (p.teams || []).map((t) => ({ ...t, members: (t.members || []).filter((x) => x !== mid) }))
-    };
     persistProject(nextP);
   };
 
@@ -175,9 +196,18 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
     const nextDay = clone(currentDay);
     nextDay.teams = (nextDay.teams || []).map((t) => ({
       ...t,
-      members: (t.members || []).filter((x) => x !== mid)
+      members: tid === '__finished__' ? (t.members || []) : (t.members || []).filter((x) => x !== mid)
     }));
-    if (tid) {
+    nextDay.mpStatus = { ...(nextDay.mpStatus || {}) };
+    if (tid === '__off__' || tid === '__finished__') {
+      nextDay.mpStatus[mid] = tid === '__off__' ? 'off' : 'finished';
+      if (tid === '__finished__') {
+        persistProject({ ...p, manpower: (p.manpower || []).map((m) => m.id === mid ? { ...m, active_until: date } : m) });
+      }
+    } else {
+      delete nextDay.mpStatus[mid];
+    }
+    if (tid && tid !== '__off__' && tid !== '__finished__') {
       let target = nextDay.teams.find((t) => t.teamId === tid);
       if (!target) {
         target = { teamId: tid, members: [], lines: [], hours: 8 };
@@ -186,6 +216,14 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
       target.members.push(mid);
     }
     updateDayAndSave(nextDay);
+  };
+
+  const handleReactivateMp = (mid) => {
+    const nextDay = clone(currentDay);
+    nextDay.mpStatus = { ...(nextDay.mpStatus || {}) };
+    delete nextDay.mpStatus[mid];
+    updateDayAndSave(nextDay);
+    persistProject({ ...p, manpower: (p.manpower || []).map((m) => m.id === mid ? { ...m, active_until: null } : m) });
   };
 
   const handleHseScopeChange = (mid, scopeType, lid) => {
@@ -230,16 +268,16 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
       {/* Header */}
       <div className="ph">
         <div>
-          <h1>Manpower &amp; team</h1>
+          <h1>Resume manpower &amp; team</h1>
           <p className="note">
-            Registrasikan manpower {p.no} beserta source &amp; level, lalu atur level dan komposisi team per tanggal. Rate mengikuti Master Data dan tidak ditampilkan di sini. {saving && '· Menyimpan...'}
+            Roster awal hanya dikelola di Plan Awal. Tambahkan personel di luar rencana, atau ketik nama yang sudah selesai untuk mengaktifkannya kembali mulai tanggal terpilih.
           </p>
         </div>
       </div>
 
-      {/* 1. Registrasi Manpower */}
+      {/* Manpower tambahan saat proyek berjalan */}
       <div className="panel">
-        <h2>Registrasi manpower</h2>
+        <h2>Tambah manpower saat proyek berjalan</h2>
 
         <div className="grid" style={{ marginTop: 10 }}>
           <label className="f">
@@ -253,6 +291,7 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
             />
             <datalist id="dl-users">
               {userNames.map((u) => <option key={u} value={u} />)}
+              {(p.manpower || []).filter((m) => currentDay.mpStatus?.[m.id] === 'finished' || (m.active_until && date > m.active_until)).map((m) => <option key={m.id} value={m.name} />)}
             </datalist>
           </label>
           <label className="f">
@@ -278,95 +317,13 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
           </label>
           <div className="f" style={{ justifyContent: 'flex-end' }}>
             <button type="button" onClick={handleAddMp} className="btn pri">
-              + Daftarkan
+              + Tambah / aktifkan kembali
             </button>
           </div>
         </div>
         <p className="note small" style={{ marginTop: 6 }}>
-          Internal = manpower AQPA Indonesia · External = daily manpower yang direkrut khusus untuk project ini.
+          Internal = manpower AQPA Indonesia · External = daily manpower khusus project ini. Manpower tambahan mulai aktif pada tanggal yang dipilih di tabel tanggal.
         </p>
-
-        <div className="scroll" style={{ marginTop: 10 }}>
-          <table className="aqpa-tbl ed">
-            <thead>
-              <tr>
-                <th>Nama</th>
-                <th>Source</th>
-                <th>Level default</th>
-                <th className="n">Hari hadir</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {(p.manpower || []).length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="note">Belum ada manpower terdaftar.</td>
-                </tr>
-              ) : (
-                p.manpower.map((m) => {
-                  const hadir = Object.values(days || {}).filter(
-                    (d) => (d.teams || []).some((t) => (t.members || []).includes(m.id))
-                  ).length;
-                  return (
-                    <tr key={m.id}>
-                      <td>
-                        <input
-                          type="text"
-                          value={m.name}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            persistProject({
-                              ...p,
-                              manpower: (p.manpower || []).map((x) => (x.id === m.id ? { ...x, name: val } : x))
-                            });
-                          }}
-                          style={{ minWidth: 160 }}
-                        />
-                      </td>
-                      <td>
-                        <select
-                          value={m.source}
-                          onChange={(e) => {
-                            const src = e.target.value;
-                            const nextLv = levelNames(src).includes(m.level) ? m.level : (levelNames(src)[0] || 'Helper');
-                            persistProject({
-                              ...p,
-                              manpower: (p.manpower || []).map((x) => (x.id === m.id ? { ...x, source: src, level: nextLv } : x))
-                            });
-                          }}
-                        >
-                          {SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </td>
-                      <td>
-                        <select
-                          value={m.level}
-                          onChange={(e) => {
-                            const lv = e.target.value;
-                            persistProject({
-                              ...p,
-                              manpower: (p.manpower || []).map((x) => (x.id === m.id ? { ...x, level: lv } : x))
-                            });
-                          }}
-                        >
-                          {[...new Set([...levelNames(m.source), m.level])].map((lv) => (
-                            <option key={lv} value={lv}>{lv}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="n">{hadir}</td>
-                      <td className="n">
-                        <button type="button" onClick={() => handleDeleteMp(m.id)} className="x" aria-label="Hapus manpower">
-                          ✕
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
       </div>
 
       {/* 2. Level & Komposisi Team per Tanggal */}
@@ -378,29 +335,33 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
               {days && days[date] ? 'Tersimpan di database' : prevDayKey ? `Disalin dari ${prevDayKey}` : 'Mengikuti team default'}. Level &amp; team boleh berbeda dari hari sebelumnya.
             </p>
           </div>
-          <div className="row">
-            <button type="button" onClick={() => setDate(addDays(date, -1))} className="btn sm" aria-label="Hari sebelumnya">
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              style={{ width: 'auto' }}
-            />
-            <button type="button" onClick={() => setDate(addDays(date, 1))} className="btn sm" aria-label="Hari berikutnya">
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setDate(todayStr())}
-              className={`btn sm ${date === todayStr() ? 'pri' : ''}`}
-            >
-              Hari ini
-            </button>
-          </div>
         </div>
 
+        <div className={`rounded-xl border px-2 py-2 ${dark ? 'border-slate-700 bg-slate-950/35' : 'border-slate-200 bg-slate-50/70'}`}>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-auto hidden text-[10px] opacity-60 sm:block">{fmtDate(calendar.dates[0] || date)} – {fmtDate(calendar.end)}</span>
+            <div className="ml-auto flex items-center gap-1.5">
+            {date > (calendar.dates[0] || date) && <button type="button" className="btn sm h-11 w-9 shrink-0 px-0 text-lg" aria-label="Tanggal sebelumnya" onClick={() => setDate(addDays(date, -1))}>‹</button>}
+            {calendar.visibleDates.map((day) => {
+              const weekday = new Intl.DateTimeFormat('id-ID', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+              const month = new Intl.DateTimeFormat('id-ID', { month: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+              const selected = day === date;
+              const saved = Boolean(days?.[day]);
+              return (
+                <button key={day} ref={selected ? selectedDateRef : null} type="button" onClick={() => setDate(day)} aria-current={selected ? 'date' : undefined}
+                  className={`relative h-11 w-[58px] shrink-0 rounded-lg border px-1.5 text-center transition ${selected ? 'border-sky-500 bg-sky-600 text-white shadow-sm' : dark ? 'border-slate-700 bg-slate-900 hover:border-cyan-500/60' : 'border-slate-200 bg-white hover:border-sky-400'}`}>
+                  <span className="block text-[9px] font-semibold uppercase opacity-70">{weekday}</span>
+                  <span className="block text-base font-bold leading-4">{Number(day.slice(8, 10))}</span>
+                  <span className="block text-[9px] opacity-70">{month}</span>
+                  {saved && <span className={`absolute right-1 top-1 h-1 w-1 rounded-full ${selected ? 'bg-white' : 'bg-emerald-500'}`} />}
+                </button>
+              );
+            })}
+            {date < calendar.end && <button type="button" className="btn sm h-11 w-9 shrink-0 px-0 text-lg" aria-label="Tanggal berikutnya" onClick={() => setDate(addDays(date, 1))}>›</button>}
+            <button type="button" onClick={() => setDate(addDays(calendar.end, 1))} className={`h-11 w-11 shrink-0 rounded-lg border border-dashed text-lg font-bold ${dark ? 'border-cyan-500/50 text-cyan-300 hover:bg-cyan-500/10' : 'border-sky-400 text-sky-700 hover:bg-sky-50'}`} aria-label="Tambah tanggal">+</button>
+            </div>
+          </div>
+        </div>
         <div className="chips" style={{ marginBottom: 10 }}>
           {Object.entries(levelCounts).sort().map(([k, v]) => (
             <span key={k} className="chip">
@@ -417,22 +378,27 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
                 <th>Level pada tanggal ini</th>
                 <th>Team</th>
                 <th>Tanggung jawab (khusus HSE)</th>
+                <th>Status tanggal ini</th>
               </tr>
             </thead>
             <tbody>
-              {(p.manpower || []).map((m) => {
+              {(p.manpower || []).filter((m) => !m.active_from || m.active_from <= date).map((m) => {
                 const lv = levelOn(currentDay, m.id);
                 const tid = inTeam[m.id] || '';
+                const status = currentDay.mpStatus?.[m.id] || '';
+                const isFinished = status === 'finished' || Boolean(m.active_until && date > m.active_until);
+                const hadir = Object.values(days || {}).filter((d) => (d.teams || []).some((t) => (t.members || []).includes(m.id))).length;
                 const hseScope = (currentDay.hse || {})[m.id];
                 const isAll = !Array.isArray(hseScope);
                 return (
-                  <tr key={m.id} style={!tid ? { opacity: 0.65 } : undefined}>
+                  <tr key={m.id} style={isFinished ? { opacity: 0.5, filter: 'grayscale(1)' } : undefined}>
                     <td>
-                      <b>{m.name}</b> <span className="note small">({m.source})</span>
+                      <b>{m.name}</b> <span className="note small">({m.source})</span><div className="note small">Hadir {hadir} hari</div>
                     </td>
                     <td>
                       <select
                         value={lv}
+                        disabled={isFinished}
                         onChange={(e) => handleDayLevelChange(m.id, e.target.value)}
                       >
                         {[...new Set([...levelNames(m.source), lv])].map((x) => (
@@ -443,6 +409,7 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
                     <td>
                       <select
                         value={tid}
+                        disabled={isFinished}
                         onChange={(e) => handleDayTeamChange(m.id, e.target.value)}
                       >
                         <option value="">– Tidak hadir / belum ditugaskan –</option>
@@ -482,6 +449,16 @@ export default function ManpowerView({ dark, project, master, days, onUpdateProj
                       ) : (
                         <span className="note small">–</span>
                       )}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className={`btn sm ${isFinished ? 'pri' : ''}`}
+                        aria-pressed={isFinished}
+                        onClick={() => isFinished ? handleReactivateMp(m.id) : handleDayTeamChange(m.id, '__finished__')}
+                      >
+                        {isFinished ? 'Aktifkan kembali' : 'Selesai tugas'}
+                      </button>
                     </td>
                   </tr>
                 );

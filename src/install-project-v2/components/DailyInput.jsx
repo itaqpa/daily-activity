@@ -76,6 +76,7 @@ export default function DailyInput({
   nextCostNo
 }) {
   const [newTeamName, setNewTeamName] = useState('');
+  const [missingTeamNames, setMissingTeamNames] = useState({});
   const [onlyAssigned, setOnlyAssigned] = useState(false);
 
   const saved = Boolean(days[date]);
@@ -104,7 +105,9 @@ export default function DailyInput({
 
   const tname = (id) => (project.teams || []).find((t) => t.id === id)?.name || '(team dihapus)';
   const openLines = (project.lines || []).filter((l) => (prevCum[l.id] || 0) < 0.999 || num(curDay.prog?.[l.id]) > 0);
-  const absent = (project.manpower || []).filter((m) => !where[m.id]);
+  const activeManpower = (project.manpower || []).filter((m) => (!m.active_from || m.active_from <= date) && (!m.active_until || date <= m.active_until) && curDay.mpStatus?.[m.id] !== 'finished');
+  const absent = activeManpower.filter((m) => !where[m.id] && curDay.mpStatus?.[m.id] !== 'finished' && curDay.mpStatus?.[m.id] !== 'off');
+  const offToday = activeManpower.filter((m) => curDay.mpStatus?.[m.id] === 'off');
 
   // KPI calculations
   const tmpDays = { ...days, [date]: curDay };
@@ -115,7 +118,7 @@ export default function DailyInput({
   const devVal = actVal - planVal;
 
   // HSE manpower
-  const hseManpower = (project.manpower || []).filter((m) => isHSE(levelOn(project, curDay, m.id)));
+  const hseManpower = activeManpower.filter((m) => isHSE(levelOn(project, curDay, m.id)));
   const hseOfLine = (lid) =>
     hseManpower
       .filter((m) => {
@@ -126,16 +129,36 @@ export default function DailyInput({
       .map((m) => `HSE ${m.name}`);
 
   // Handlers
-  const handleAddTeam = () => {
+  const handleAddTeam = async () => {
     const name = newTeamName.trim() || `Team ${String.fromCharCode(65 + (project.teams || []).length)}`;
     const newTeam = { id: rid('t'), name, members: [] };
-    if (onUpdateProject) {
-      onUpdateProject({ ...project, teams: [...(project.teams || []), newTeam] });
-    }
+    const nextProject = { ...project, teams: [...(project.teams || []), newTeam] };
+    const res = await fetch(`/api/install-project-v2/projects/${encodeURIComponent(project.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(nextProject)
+    });
+    if (!res.ok) return;
+    if (onUpdateProject) onUpdateProject(nextProject);
     const nextDay = clone(curDay);
     nextDay.teams = [...(nextDay.teams || []), { teamId: newTeam.id, members: [], lines: [], hours: 8 }];
     saveDayUpdate(nextDay);
     setNewTeamName('');
+  };
+
+  const restoreMissingTeam = async (teamId) => {
+    const name = String(missingTeamNames[teamId] || '').trim();
+    if (!name || isLocked) return;
+    const nextProject = {
+      ...project,
+      teams: [...(project.teams || []), { id: teamId, name, members: [] }]
+    };
+    const res = await fetch(`/api/install-project-v2/projects/${encodeURIComponent(project.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(nextProject)
+    });
+    if (res.ok && onUpdateProject) onUpdateProject(nextProject);
   };
 
   const toggleMember = (teamId, memberId, checked) => {
@@ -147,6 +170,26 @@ export default function DailyInput({
     if (checked) {
       const target = nextDay.teams.find((t) => t.teamId === teamId);
       if (target) target.members.push(memberId);
+    }
+    nextDay.mpStatus = { ...(nextDay.mpStatus || {}) };
+    if (checked) delete nextDay.mpStatus[memberId];
+    else nextDay.mpStatus[memberId] = 'off';
+    saveDayUpdate(nextDay);
+  };
+
+  const setAttendanceStatus = (teamId, memberId, status) => {
+    const nextDay = clone(curDay);
+    nextDay.mpStatus = { ...(nextDay.mpStatus || {}) };
+    if (status === 'present') {
+      nextDay.teams = (nextDay.teams || []).map((t) => ({ ...t, members: (t.members || []).filter((id) => id !== memberId) }));
+      const target = nextDay.teams.find((t) => t.teamId === teamId);
+      if (target) target.members.push(memberId);
+      delete nextDay.mpStatus[memberId];
+    } else if (status === 'off') {
+      nextDay.teams = (nextDay.teams || []).map((t) => ({ ...t, members: (t.members || []).filter((id) => id !== memberId) }));
+      nextDay.mpStatus[memberId] = 'off';
+    } else if (status === 'finished') {
+      nextDay.mpStatus[memberId] = 'finished';
     }
     saveDayUpdate(nextDay);
   };
@@ -385,7 +428,7 @@ export default function DailyInput({
             <div>
               <h3 className="font-bold text-sm sm:text-base">Pembagian team & kehadiran</h3>
               <p className="text-xs text-slate-400">
-                Centang anggota yang hadir dan item yang dikerjakan. Pindahkan manpower antar team dengan mencentang di team tujuan.
+                Centang anggota yang hadir di team. Anggota tanpa centang tidak hadir atau belum ditugaskan; tombol Selesai menandai akhir tugas.
               </p>
             </div>
           </div>
@@ -414,14 +457,27 @@ export default function DailyInput({
             <p className="text-xs text-slate-400">Belum ada team. Buat team di tab Manpower & Team atau tambahkan di sini.</p>
           ) : (
             teams.map((t) => {
-              const mine = (project.manpower || []).filter((m) => (t.members || []).includes(m.id));
-              const free = (project.manpower || []).filter((m) => !where[m.id]);
-              const others = (project.manpower || []).filter((m) => where[m.id] && where[m.id] !== t.teamId);
+              const mine = activeManpower.filter((m) => (t.members || []).includes(m.id));
+              const free = activeManpower.filter((m) => !where[m.id]);
+              const others = activeManpower.filter((m) => where[m.id] && where[m.id] !== t.teamId);
 
               return (
                 <div key={t.teamId} className={`rounded-xl border p-3 space-y-2.5 ${dark ? 'border-slate-800 bg-slate-950/40' : 'border-slate-200 bg-slate-50/40'}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/60 dark:border-slate-800/60">
-                    <h4 className="font-bold text-xs sm:text-sm">{tname(t.teamId)}</h4>
+                    {(project.teams || []).some((pt) => pt.id === t.teamId) ? (
+                      <h4 className="font-bold text-xs sm:text-sm">{tname(t.teamId)}</h4>
+                    ) : (
+                      <input
+                        type="text"
+                        disabled={isLocked}
+                        value={missingTeamNames[t.teamId] || ''}
+                        onChange={(e) => setMissingTeamNames((prev) => ({ ...prev, [t.teamId]: e.target.value }))}
+                        onBlur={() => restoreMissingTeam(t.teamId)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                        placeholder="Nama grup..."
+                        className={`px-2 py-1 rounded-lg border text-xs font-bold outline-none ${inputCls}`}
+                      />
+                    )}
                     <label className="flex items-center gap-2 text-xs text-slate-400">
                       <span>Jam kerja:</span>
                       <div className="relative flex items-center">
@@ -442,40 +498,37 @@ export default function DailyInput({
                   </div>
 
                   <div>
-                    <div className="text-[11px] text-slate-400 mb-1.5">Anggota hari ini ({(t.members || []).length})</div>
+                    <div className="text-[11px] text-slate-400 mb-1.5">Anggota hari ini ({mine.length})</div>
                     <div className="flex flex-wrap gap-1.5">
                       {[...mine, ...free].map((m) => {
                         const on = (t.members || []).includes(m.id);
+                        const mpStatus = curDay.mpStatus?.[m.id] || (on ? 'present' : '');
                         return (
-                          <label
+                          <div
                             key={m.id}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer select-none ${
+                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full border text-xs ${
                               on
                                 ? dark ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-200 font-semibold' : 'border-sky-500 bg-sky-50 text-sky-900 font-semibold'
                                 : dark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'
                             }`}
                           >
-                            <input
-                              type="checkbox"
-                              disabled={isLocked}
-                              checked={on}
-                              onChange={(e) => toggleMember(t.teamId, m.id, e.target.checked)}
-                              className="accent-sky-600"
-                            />
-                            <span
-                              className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
-                                on
-                                  ? dark ? 'bg-cyan-400 text-slate-950' : 'bg-sky-600 text-white'
-                                  : dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'
-                              }`}
-                            >
-                              {getInitials(m.name)}
-                            </span>
-                            <span>{m.name}</span>
-                            <span className="text-[10px] opacity-70 font-normal">
-                              {levelOn(project, curDay, m.id)}{m.source === 'External' ? ' · Ext' : ''}
-                            </span>
-                          </label>
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                              <input type="checkbox" disabled={isLocked || mpStatus === 'finished'} checked={on} onChange={(e) => toggleMember(t.teamId, m.id, e.target.checked)} className="accent-sky-600" />
+                              <span className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${on ? dark ? 'bg-cyan-400 text-slate-950' : 'bg-sky-600 text-white' : dark ? 'bg-slate-800 text-slate-300' : 'bg-slate-200 text-slate-700'}`}>{getInitials(m.name)}</span>
+                              <span>{m.name}</span>
+                              <span className="text-[10px] opacity-70 font-normal">{levelOn(project, curDay, m.id)}{m.source === 'External' ? ' · Ext' : ''}</span>
+                            </label>
+                            {on && (
+                              <button
+                                type="button"
+                                disabled={isLocked || mpStatus === 'finished'}
+                                onClick={() => setAttendanceStatus(t.teamId, m.id, 'finished')}
+                                className="rounded-full border border-amber-300 px-2 py-0.5 text-[9px] font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-60"
+                              >
+                                {mpStatus === 'finished' ? 'Selesai' : 'Selesai tugas'}
+                              </button>
+                            )}
+                          </div>
                         );
                       })}
                     </div>
@@ -624,11 +677,12 @@ export default function DailyInput({
           </div>
         )}
 
-        {absent.length > 0 && (project.manpower || []).length > 0 && (
+        {absent.length > 0 && activeManpower.length > 0 && (
           <p className="text-[11px] text-slate-400">
             Tidak hadir / belum ditugaskan: {absent.map((m) => m.name).join(', ')}
           </p>
         )}
+        {offToday.length > 0 && <p className="text-[11px] text-amber-500">Tidak hadir hari ini: {offToday.map((m) => m.name).join(', ')}</p>}
       </div>
 
       {/* 2 · Perkembangan pekerjaan */}
