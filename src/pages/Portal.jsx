@@ -113,6 +113,16 @@ export default function Portal() {
       hasAccess: hasSurveyProductAccess
     },
     {
+      title: 'Survey Kepuasan',
+      description: 'Pengelolaan survei kepuasan pelanggan',
+      icon: <Star className="w-7 h-7 text-yellow-600" />,
+      bgClass: 'bg-yellow-50/80',
+      borderClass: 'border-yellow-100',
+      shadowClass: 'shadow-yellow-500/20',
+      path: '/survey-kepuasan',
+      hasAccess: user?.jabatan === 'Super Admin' || hasPermission('survey_kepuasan_view')
+    },
+    {
       title: 'AQPA Industrial Mapping System',
       description: 'Pemetaan kawasan industri, perusahaan, dan potensi pasar',
       icon: <Map className="w-7 h-7 text-amber-600" />,

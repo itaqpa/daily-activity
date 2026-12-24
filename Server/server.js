@@ -18,6 +18,7 @@ import costProjectRoutes from './routes/costProjectRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import activityLogsRoutes from './routes/activityLogsRoutes.js';
 import surveyEngineRoutes from './routes/surveyEngineRoutes.js';
+import { surveyRoutes } from './survey-kepuasan/master.js';
 import recoveryRoutes from './routes/recoveryRoutes.js';
 import industrialMappingRoutes from './routes/industrialMappingRoutes.js';
 import purchasingRoutes from './routes/purchasingRoutes.js';
@@ -1345,6 +1346,7 @@ app.use('/api/survey-engine', surveyEngineRoutes(pool));
 app.use('/api/industrial-mapping', industrialMappingRoutes(pool));
 app.use('/api/recovery', recoveryRoutes(pool));
 app.use('/api/purchasing', purchasingRoutes(pool));
+app.use('/api/survey-kepuasan', surveyRoutes(pool));
 
 // Start Server
 app.listen(port, () => {
