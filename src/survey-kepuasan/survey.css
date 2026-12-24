@@ -654,3 +654,38 @@
 .sk .sk-hb.sk-hbx {width:100%;min-height:0;border:0;background:transparent;box-shadow:none;border-radius:8px;padding:5px 6px;margin:0 -6px;text-align:left;font-weight:400;cursor:pointer;display:grid}
 .sk .sk-hb.sk-hbx:hover {background:#eef2ff}
 .sk-covcount {color:var(--muted);font-size:13px}
+
+.sk .sk-back.sk-back-i {width:40px;height:40px;padding:0;justify-content:center;border-radius:12px;flex:none}
+
+.sk-prevmeta {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.sk .sk-prevmeta button {min-height:32px;padding:4px 12px;font-size:13px}
+
+.sk .sk-tools {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sk .sk-tools>button,.sk .sk-tools>a.sk-btn {display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:7px;height:38px;min-height:0;padding:0 14px;border-radius:11px;font-size:13px;font-weight:600;line-height:1;white-space:nowrap;text-decoration:none}
+.sk .sk-tools svg {flex:none}
+.sk .sk-tools .ic-pdf {color:#dc2626}
+.sk .sk-tools .ic-word {color:#2563eb}
+.sk .sk-tools>.sk-btn-primary svg {color:#fff}
+.sk .sk-tools>a.sk-btn svg,.sk .sk-tools>button:not(.sk-btn-primary) svg:not(.ic-pdf):not(.ic-word) {color:#4f46e5}
+.sk .sk-tools>button:not(.sk-btn-primary):hover,.sk .sk-tools>a.sk-btn:hover {background:#f5f6ff;border-color:#a5b4fc}
+.sk .sk-tools>button+button.sk-sep,.sk .sk-tools .ic-pdf {margin-left:0}
+
+/* ===== Form publik di HP: lebih lega antar bagian ===== */
+@media(max-width:600px){
+  .qf2 form{padding:16px 14px 28px;background:#f3f6f5}
+  .qf2 .two{gap:14px}
+  .qf2 section{background:#fff;border:1px solid var(--l);border-radius:16px;padding:16px 14px 8px;box-shadow:0 1px 3px #0f172a08}
+  .sk .qf2 h2{font-size:20px;margin:0 0 4px}
+  .sk .qf2 .sub{margin:0 0 10px;line-height:1.4}
+  .qf2 fieldset{grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 0 14px;min-height:0}
+  .qf2 .q{font-size:15px;line-height:1.35;padding:0}
+  .qf2 .p{justify-content:space-between}
+  .qf2 .p label{flex:1;width:auto;height:44px}
+  .qf2 .p .tt{flex:none;width:44px;margin-left:8px}
+  .qf2 .p b{width:28px;height:28px;font-size:14px;line-height:25px}
+  .qf2 .p .tt b{width:34px;border-radius:14px}
+  .qf2-sub{padding:14px 0 4px}
+  .qf2 .chips{gap:8px}
+  .qf2 .chips span{padding:9px 14px}
+  .qf2 .end{margin-top:22px}
+}
