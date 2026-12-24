@@ -169,6 +169,8 @@ export function paperBlocks(form) {
   return B;
 }
 
+const Ck = ({ on }) => <i className={'ck' + (on ? ' on' : '')} role="img" aria-label={on ? 'dipilih' : 'tidak dipilih'} />;
+
 export function PaperForm({ form, values = {}, change }) {
   return <div className="sk-paper">{paperBlocks(form).map((b, i) => {
     if (b.h1) return <h1 key={i}>{b.h1}</h1>;
@@ -179,9 +181,9 @@ export function PaperForm({ form, values = {}, change }) {
     if (b.p) return <p key={i} className={b.soft ? 'soft' : ''}><b>{b.p[0]}</b>{b.p[1]}</p>;
     if (b.field && b.list) return <ul key={i}>{b.list.map(option => {
       const value = values[b.field], selected = b.max ? (value || []).includes(option) : value === option;
-      return <li key={option}><label>{change ? <input type={b.max ? 'checkbox' : 'radio'} name={b.field} checked={selected} disabled={b.max && !selected && value.length >= b.max} onChange={() => change(b.field,b.max ? selected ? value.filter(x => x !== option) : [...value,option] : option)} /> : selected ? '☑' : '☐'} {option}{option === 'Lainnya' && !change ? ': ………………' : ''}</label></li>;
+      return <li key={option}><label>{change ? <input type={b.max ? 'checkbox' : 'radio'} name={b.field} checked={selected} disabled={b.max && !selected && value.length >= b.max} onChange={() => change(b.field,b.max ? selected ? value.filter(x => x !== option) : [...value,option] : option)} /> : <Ck on={selected} />} {option}{option === 'Lainnya' && !change ? ': ………………' : ''}</label></li>;
     })}</ul>;
-    if (b.list) return <ul key={i}>{b.list.map(x => <li key={x}>☐ {x}{x === 'Lainnya' ? ': ………………' : ''}</li>)}</ul>;
+    if (b.list) return <ul key={i}>{b.list.map(x => <li key={x}><Ck /> {x}{x === 'Lainnya' ? ': ………………' : ''}</li>)}</ul>;
     if (b.line) return <p key={i}>{change ? <input name={b.field} aria-label={b.label} maxLength={100} value={values[b.field] || ''} onChange={e=>change(b.field,e.target.value)}/> : values[b.field] || b.line}</p>;
     if (b.box) return b.field && change ? <textarea key={i} name={b.field} maxLength={2000} aria-label={b.label || 'Hal yang perlu diperbaiki'} value={values[b.field]} onChange={e=>change(b.field,e.target.value)}/> : <div className="bx" key={i}>{values[b.field]}</div>;
     const t = b.table;
@@ -189,7 +191,7 @@ export function PaperForm({ form, values = {}, change }) {
       <tbody>{t.rows.map((r, ri) => {
         const field = t.perItem || t.fields[ri];
         const value = t.perItem ? values[field]?.[ri] : values[field];
-        return <tr key={ri}>{r.map((c, ci) => <td key={ci} className="l">{c}</td>)}{t.cols.map(c => <td key={c}>{change ? <input type="radio" name={t.perItem ? field+'-'+ri : field} aria-label={(r.at(-1) || field)+' · '+c} checked={String(value)===c} onChange={()=>change(field,t.perItem ? values[field].map((v,j)=>ri===j?c:v) : c)}/> : String(value)===c ? '☑' : '☐'}</td>)}</tr>;
+        return <tr key={ri}>{r.map((c, ci) => <td key={ci} className="l">{c}</td>)}{t.cols.map(c => <td key={c}>{change ? <input type="radio" name={t.perItem ? field+'-'+ri : field} aria-label={(r.at(-1) || field)+' · '+c} checked={String(value)===c} onChange={()=>change(field,t.perItem ? values[field].map((v,j)=>ri===j?c:v) : c)}/> : <Ck on={String(value)===c} />}</td>)}</tr>;
       })}</tbody></table>;
   })}</div>;
 }

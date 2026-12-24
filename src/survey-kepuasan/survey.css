@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Marcellus&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Marcellus&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap");
 .sk {
   --ink:#1e293b; --muted:#64748b; --line:#e2e8f0; --accent:#4f46e5;
   min-height:100vh; background:#f1f5f9; color:var(--ink);
@@ -670,26 +670,6 @@
 .sk .sk-tools>button:not(.sk-btn-primary):hover,.sk .sk-tools>a.sk-btn:hover {background:#f5f6ff;border-color:#a5b4fc}
 .sk .sk-tools>button+button.sk-sep,.sk .sk-tools .ic-pdf {margin-left:0}
 
-/* ===== Form publik di HP: lebih lega antar bagian ===== */
-@media(max-width:600px){
-  .qf2 form{padding:16px 14px 28px;background:#f3f6f5}
-  .qf2 .two{gap:14px}
-  .qf2 section{background:#fff;border:1px solid var(--l);border-radius:16px;padding:16px 14px 8px;box-shadow:0 1px 3px #0f172a08}
-  .sk .qf2 h2{font-size:20px;margin:0 0 4px}
-  .sk .qf2 .sub{margin:0 0 10px;line-height:1.4}
-  .qf2 fieldset{grid-template-columns:minmax(0,1fr);gap:6px;padding:12px 0 14px;min-height:0}
-  .qf2 .q{font-size:15px;line-height:1.35;padding:0}
-  .qf2 .p{justify-content:space-between}
-  .qf2 .p label{flex:1;width:auto;height:44px}
-  .qf2 .p .tt{flex:none;width:44px;margin-left:8px}
-  .qf2 .p b{width:28px;height:28px;font-size:14px;line-height:25px}
-  .qf2 .p .tt b{width:34px;border-radius:14px}
-  .qf2-sub{padding:14px 0 4px}
-  .qf2 .chips{gap:8px}
-  .qf2 .chips span{padding:9px 14px}
-  .qf2 .end{margin-top:22px}
-}
-
 /* ===== Pemilih periode aktif ===== */
 .sk-ap {display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:14px}
 .sk-ap button {display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s,background .15s}
@@ -703,3 +683,32 @@
 .sk-ap button.on i {background:#6366f1;border-color:#6366f1;box-shadow:0 0 0 4px #6366f12e}
 .sk-ap button.on b {color:#4338ca}
 .sk-ap em {margin-left:auto;font-style:normal;font-size:11px;font-weight:700;color:#4338ca;background:#fff;border:1px solid #c7d2fe;border-radius:99px;padding:2px 9px}
+
+/* ===== Toolbar Form survei ===== */
+.sk-ftb {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.sk-fsearch {display:flex;align-items:center;gap:8px;flex:1 1 260px;max-width:380px;min-width:0;background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:0 12px;height:40px;color:#64748b;transition:border-color .15s,box-shadow .15s,background .15s}
+.sk-fsearch:focus-within {background:#fff;border-color:#818cf8;box-shadow:0 0 0 3px #6366f11f}
+.sk-fsearch input {flex:1;min-width:0;border:0;background:transparent;outline:0;box-shadow:none;padding:0;height:100%;font-size:14px;color:#1e293b}
+.sk-fsearch button {border:0;background:#e2e8f0;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;color:#475569;cursor:pointer;padding:0}
+.sk-ftb .sk-chipsrow {margin-left:auto}
+.sk-apnote {display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#4338ca;background:#eef2ff;border:1px solid #e0e7ff;border-radius:10px;padding:8px 12px;margin-bottom:12px}
+.sk-apnote b {font-weight:700}
+.sk-apnote span {color:#475569}
+.sk-apnote span b {color:#4338ca}
+.sk-apnote button {margin-left:auto;border:1px solid #c7d2fe;background:#fff;color:#4338ca;border-radius:99px;padding:3px 12px;font-size:12px;font-weight:600;cursor:pointer}
+.sk-apnote button:hover {background:#e0e7ff}
+@media(max-width:760px){.sk-fsearch{max-width:none;flex-basis:100%}.sk-ftb .sk-chipsrow{margin-left:0}}
+
+/* ===== Form publik: samakan dengan pratinjau referensi (HP dan desktop) ===== */
+@media(max-width:1000px){.qf2 dl{grid-template-columns:repeat(3,auto);justify-content:start;gap:4px 20px}.sk .qf2 aside .lg{padding-top:10px}}
+@media(max-width:480px){.qf2 dl{grid-template-columns:1fr;gap:3px}.qf2 dt{display:none}.qf2 dd{font-size:13px}.qf2 section.sum{padding-inline:12px;margin-inline:-4px}.sk .qf2 :is(input.x,select,textarea){font-size:16px}}
+
+/* Font form publik sama dengan pratinjau referensi */
+.sk .qf2 {font-family:"Plus Jakarta Sans",Arial,sans-serif;font-size:14px;line-height:1.4}
+.sk .qf2 :is(button,input,select,textarea) {font-family:inherit}
+.sk .qf2 .p b {font-family:"Plus Jakarta Sans",Arial,sans-serif}
+.sk .qf2 h2 {font-family:"Plus Jakarta Sans",Arial,sans-serif;font-weight:700;font-size:18px;letter-spacing:0}
+.sk-paper .ck {display:inline-block;vertical-align:-2px;width:14px;height:14px;border:1.5px solid #7c8f8b;border-radius:3px;background:#fff;position:relative;box-sizing:border-box;margin-right:2px}
+.sk-paper td .ck {margin:0}
+.sk-paper .ck.on {background:#17413e;border-color:#17413e}
+.sk-paper .ck.on::after {content:"";position:absolute;left:3.5px;top:0.5px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
