@@ -10,7 +10,8 @@ const add=(m,k,v)=>{if(v==null)return;const g=m.get(k)||[];g.push(v);m.set(k,g)}
 const rows=m=>[...m].map(([name,v])=>({name,v:avg(v),n:v.length}));
 // Analisis laporan: nilai produk/aspek dinormalkan ke skala 5.
 export function analyze(forms,previous=[]){
-  const done=forms.filter(f=>f.answers),prod=bucket(),asp=bucket(),tot=[],fak=new Map(),tl=[],det=[];
+  const done=forms.filter(f=>f.answers),prod=bucket(),asp=bucket(),tot=[],fak=new Map(),tl=[],det=[],who={prod:new Map,asp:new Map,fak:new Map};
+  const mark=(k,name,item)=>{const m=who[k];if(!m.has(name))m.set(name,[]);m.get(name).push(item)};
   for(const f of done){
     const map=toMap(f.answers),qs=(f.questions||[]).filter(q=>q.type!=='section'),low=[],words=[];
     for(const q of qs){
@@ -19,10 +20,10 @@ export function analyze(forms,previous=[]){
         ratings(q,v,f.items).forEach((r,i)=>{
           if(r.raw==='TT'||r.score==null)return;
           const val=r.score*5;
-          if(q.perItem&&q.csi)add(prod,itemName(f.items[i])??q.title,val);else if(q.csi)add(asp,q.title,val);else tot.push(val);
+          if(q.perItem&&q.csi){add(prod,itemName(f.items[i])??q.title,val);mark('prod',itemName(f.items[i])??q.title,{customer:f.customer,sales:f.sales,ans:String(r.raw)})}else if(q.csi){add(asp,q.title,val);mark('asp',q.title,{customer:f.customer,sales:f.sales,ans:String(r.raw)})}else tot.push(val);
           if(r.score<=LOW)low.push((q.perItem?itemName(f.items[i])??q.title:q.title)+' ('+r.raw+')');
         });
-      }else if(q.type==='choice'&&q.mode==='multi')for(const o of Array.isArray(v)?v:[])fak.set(o,(fak.get(o)||0)+1);
+      }else if(q.type==='choice'&&q.mode==='multi')for(const o of Array.isArray(v)?v:[]){fak.set(o,(fak.get(o)||0)+1);mark('fak',o,{customer:f.customer,sales:f.sales,ans:'Memilih faktor ini'})}
       else if(q.type==='long'&&v)words.push(v);
     }
     const rec=npsValue(f),comment=words.join(' | ');
@@ -39,6 +40,8 @@ export function analyze(forms,previous=[]){
     T.push(tl.length?tl.length+' jawaban perlu ditindaklanjuti karena ada nilai rendah atau rekomendasi 0–6.':'Tidak ada jawaban yang perlu ditindaklanjuti.');
     if(r.n<5)T.push('Jumlah jawaban masih sedikit, jadi hasilnya belum bisa mewakili semua customer.');
   }
+  r.who=who;
+  r.sd=Object.fromEntries([...new Set(forms.map(f=>f.sales))].map(name=>[name,forms.filter(f=>f.sales===name).map(f=>({customer:f.customer,status:f.answers?'Sudah menjawab':'Belum menjawab',csi:f.answers?csi(f):null,rec:f.answers?npsValue(f):null}))]));
   r.txt=T;
   r.kpi=[['CSI (target 80%)',r.csi==null?'–':f1(r.csi)+'%'],['NPS',signed(r.nps)],['Kepuasan total (skala 5)',f1(r.tot)],['Customer menjawab',r.sent?r.cust+' dari '+r.sent:''+r.cust]];
   return r;
