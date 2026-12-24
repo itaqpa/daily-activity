@@ -75,6 +75,7 @@ export function syncSales(pool) {
         client.release();
       }
       await autoCutoff(pool).catch(e => console.error('survey auto cutoff:', e.message));
+      invalidateSales();
       return rows.length;
     } catch (e) {
       await pool.query('INSERT INTO kepuasan_sales_sync(id,error,error_at) VALUES (1,$1,now()) ON CONFLICT(id) DO UPDATE SET error=$1,error_at=now()', [e.message]).catch(() => {});
@@ -84,7 +85,18 @@ export function syncSales(pool) {
   return running;
 }
 
+let salesCache = null;
+const CACHE_MS = 10 * 60 * 1000;
+export const invalidateSales = () => { salesCache = null; };
+
 export async function loadSales(pool) {
+  if (salesCache && Date.now() - salesCache.at < CACHE_MS) return salesCache.rows;
+  const rows = await querySales(pool);
+  salesCache = { at: Date.now(), rows };
+  return rows;
+}
+
+async function querySales(pool) {
   const date = col => "to_char(o." + col + ",'YYYY-MM-DD') AS " + col;
   const { rows } = await pool.query(
     'SELECT o.no_so,' + date('tgl_so') + ',o.no_pelanggan,o.nama_pelanggan,o.nama_salesman,o.no_barang,o.deskripsi_barang,o.category_produk,' +
@@ -114,6 +126,7 @@ export async function closePeriod(pool, period, userId, range) {
       await client.query('INSERT INTO kepuasan_cutoff_items(no_so,shipment,cutoff_id) SELECT *,$3::int FROM unnest($1::text[],$2::text[])', [chunk.map(r => r.no_so), chunk.map(r => r.shipment), cut.id]);
     }
     await client.query('COMMIT');
+    invalidateSales();
     return { id: cut.id, cutoffAt: cut.cutoff_at, soCount, rowCount };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
