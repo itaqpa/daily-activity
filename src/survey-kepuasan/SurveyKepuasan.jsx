@@ -62,7 +62,7 @@ const quarterOf=d=>d.slice(0,4)+' T'+Math.ceil(Number(d.slice(5,7))/3);
 const periodLabel=p=>p.replace(/(.*) T(.*)/,'Triwulan $2 · $1');
 export default function SurveyKepuasan(){
   const [data,set]=useState(null),[page,nav]=useState('Dashboard'),[period,choose]=useState(''),[error,fail]=useState(''),[busy,working]=useState(false);
-  const [search,find]=useState(''),[status,filter]=useState('Semua status'),[editing,edit]=useState(null),[vitems,setVitems]=useState(null),[mrows,setMrows]=useState(null),[cov,setCov]=useState(null),[cm,setCm]=useState(null),[rd,setRd]=useState(null),[cmq,setCmq]=useState(''),[cmf,setCmf]=useState({}),[cms,setCms]=useState({k:'',d:1}),[cmpg,setCmpg]=useState(0),[fopen,setFopen]=useState(false),[ptype,setPtype]=useState('Triwulan'),[pv,setPv]=useState(null),[fs,setFs]=useState(null),[fc,setFc]=useState(null),[fp,setFp]=useState(null),[fst,setFst]=useState(null),[srt,setSrt]=useState({k:'',d:1}),[link,showLink]=useState(''),[draft,write]=useState(null),[preview,setPreview]=useState(false),[copied,setCopied]=useState(false),[vlink,setVlink]=useState(''),[vcheck,setVcheck]=useState(false),[view,setView]=useState(null),[allSales,setAllSales]=useState(false),[follow,setFollow]=useState('Semua'),[mpage,setMpage]=useState(0),[mtab,setMtab]=useState('so'),[kperiod,setKperiod]=useState(''),[cperiod,setCperiod]=useState('');
+  const [search,find]=useState(''),[status,filter]=useState('Semua status'),[editing,edit]=useState(null),[vitems,setVitems]=useState(null),[mrows,setMrows]=useState(null),[cov,setCov]=useState(null),[cm,setCm]=useState(null),[rd,setRd]=useState(null),[cmq,setCmq]=useState(''),[cmf,setCmf]=useState({}),[cms,setCms]=useState({k:'',d:1}),[cmpg,setCmpg]=useState(0),[fopen,setFopen]=useState(false),[ptype,setPtype]=useState('Triwulan'),[pv,setPv]=useState(null),[fs,setFs]=useState(null),[fc,setFc]=useState(null),[fp,setFp]=useState(null),[fst,setFst]=useState(null),[srt,setSrt]=useState({k:'',d:1}),[link,showLink]=useState(''),[draft,write]=useState(null),[preview,setPreview]=useState(false),[copied,setCopied]=useState(false),[vlink,setVlink]=useState(''),[vcheck,setVcheck]=useState(false),[view,setView]=useState(null),[allSales,setAllSales]=useState(false),[follow,setFollow]=useState('Semua'),[mpage,setMpage]=useState(0),[mtab,setMtab]=useState('kirim'),[pmode,setPmode]=useState('cetak'),[kperiod,setKperiod]=useState(''),[cperiod,setCperiod]=useState('');
   const {user:authUser,logout}=useAuth(),navigate=useNavigate();
   const userName=authUser?.name||data?.user?.name||'User';
   function signOut(){if(window.confirm('Keluar dari akun ini?')){logout();navigate('/')}}
@@ -253,7 +253,7 @@ export default function SurveyKepuasan(){
     <div className="sk-ap" role="radiogroup" aria-label="Periode aktif">{[...new Set([...periods,...Array.from({length:4},(_,i)=>{const t=new Date().getFullYear()*4+Math.floor(new Date().getMonth()/3)-i;return Math.floor(t/4)+' T'+(t%4+1)})])].sort().reverse().map(p=>{const on=data.activePeriod===p;return <button key={p} type="button" role="radio" aria-checked={on} disabled={busy||!can.edit} className={on?'on':''} title={on?'Klik untuk menonaktifkan':'Jadikan periode aktif'} onClick={()=>run(async()=>{await request('active-period',{period:on?null:p});await reload()})}><i>{on&&<Check size={14} strokeWidth={3}/>}</i><span><b>{periodLabel(p)}</b><small>{periodRange(p)}</small></span>{on&&<em>Aktif</em>}</button>})}</div>
     {!can.edit&&<p className="sk-note">Hanya pengguna dengan hak edit yang dapat mengubah.</p>}</section>}
   {page==='Data master'&&admin&&<div className="sk-tabs" role="tablist" aria-label="Data master">
-    {[['so','Tarikan SO'],['kirim','Daftar terkirim & cut off']].map(([k,l])=><button key={k} role="tab" aria-selected={mtab===k} className={mtab===k?'on':''} onClick={()=>{setMtab(k);find('');setMpage(0)}}>{l}</button>)}
+    {[['kirim','Daftar terkirim & cut off'],['so','Tarikan SO']].map(([k,l])=><button key={k} role="tab" aria-selected={mtab===k} className={mtab===k?'on':''} onClick={()=>{setMtab(k);find('');setMpage(0)}}>{l}</button>)}
   </div>}
   {page==='Data master'&&admin&&!mrows&&<section className="sk-panel"><p>Memuat data master…</p></section>}
   {page==='Data master'&&admin&&mrows&&mtab==='so'&&(()=>{
@@ -322,7 +322,7 @@ export default function SurveyKepuasan(){
       <Pager total={list.length} page={mpage} per={PER} onPage={setMpage}/>
     </section></>;
   })()}
-  {page==='Form survei'&&!view&&<section className="sk-panel"><div className="sk-title"><input placeholder="Cari customer atau no. customer" aria-label="Cari form" value={search} onChange={e=>find(e.target.value)}/>{chips}</div>{data.activePeriod&&<p className="sk-note">Periode aktif: <b>{periodLabel(data.activePeriod)}</b>. Ubah lewat filter Periode untuk melihat periode lain.</p>}{orderTable}</section>}
+  {page==='Form survei'&&!view&&<section className="sk-panel"><div className="sk-ftb"><label className="sk-fsearch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input placeholder="Cari customer atau no. customer" aria-label="Cari form" value={search} onChange={e=>find(e.target.value)}/>{search&&<button type="button" aria-label="Hapus pencarian" onClick={()=>find('')}><X size={14}/></button>}</label>{chips}</div>{data.activePeriod&&<div className="sk-apnote"><CalendarDays size={14}/><span>Periode aktif <b>{periodLabel(data.activePeriod)}</b> · ubah lewat filter Periode untuk melihat periode lain.</span>{!(pvs&&pvs.length===1&&ptype==='Triwulan'&&pvs[0]===data.activePeriod)&&<button type="button" onClick={()=>{setPtype('Triwulan');setPv([data.activePeriod]);setMpage(0)}}>Kembali ke periode aktif</button>}</div>}{orderTable}</section>}
   {page==='Form survei'&&view&&(()=>{const {x}=view,f=(data.forms||[]).find(g=>g.id===view.f?.id)||view.f,done=!!f?.answers,d=daysLeft(f);
     const qs=f?.questions||data.activeQuestions||data.templates?.[0]?.questions||[];
     const form={period:x.period,customer:x.customer,sales:x.sales.join(', '),version:data.activeVersion,...f,questions:qs,items:vitems||f?.items||x.items||[]};
@@ -363,6 +363,7 @@ export default function SurveyKepuasan(){
       </section>}
       <section className="sk-panel sk-prev"><div className="sk-title"><div><h2>Pratinjau form</h2><div className="sk-prevmeta"><span className="sk-chip">{x.customerNo}</span><span className={'sk-tag s'+(done?2:f?1:0)}>{done?'Sudah diisi':f?'Menunggu jawaban':'Belum dibuat'}</span>{!done&&f&&can.create&&<button type="button" disabled={busy} onClick={()=>edit({...form,id:f.id,factors:data.factors})}>Isi manual</button>}</div></div>
         <div className="sk-actions sk-tools">
+          <div className="sk-seg2" role="tablist" aria-label="Tampilan pratinjau">{[['cetak','Form cetak'],['input','Form inputan']].map(([k,l])=><button key={k} type="button" role="tab" aria-selected={pmode===k} className={pmode===k?'on':''} onClick={()=>setPmode(k)}>{l}</button>)}</div>
           {!done&&can.create&&<>
             {hasLink&&<>
               <button type="button" className="sk-btn-primary" onClick={()=>run(()=>copy(vlink))}>{copied?<><Check size={14}/> Link tersalin</>:<><Copy size={14}/> Salin link</>}</button>
@@ -373,7 +374,8 @@ export default function SurveyKepuasan(){
             </button>
           </>}
           {['PDF','Word'].map(t=><button key={t} type="button" disabled={busy} title={'Unduh form cetak ('+t+')'} onClick={()=>run(()=>downloadPaper(t,form))}><FileText size={16} className={t==='PDF'?'ic-pdf':'ic-word'}/> {t}</button>)}</div></div>
-        {done?<div className="sk sk-public sk-previewbox"><AnswerForm key={(f?.id||'new')+'a'+form.items.join()} form={form} readOnly note={note}/></div>
+        {pmode==='input'?<div className="sk sk-public sk-previewbox"><AnswerForm key={(f?.id||'new')+'i'+form.items.join()} form={form} customerView preview readOnly={done} note={note}/></div>
+        :done?<div className="sk sk-public sk-previewbox"><AnswerForm key={(f?.id||'new')+'a'+form.items.join()} form={form} readOnly note={note}/></div>
         :<div className="sk-paperwrap"><PaperForm form={form}/></div>}</section>
     </div>})()}
   {page==='Master pertanyaan'&&admin&&data.templates[0]&&(()=>{
