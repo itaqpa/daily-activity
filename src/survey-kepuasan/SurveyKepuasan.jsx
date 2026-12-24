@@ -96,7 +96,7 @@ export default function SurveyKepuasan(){
   const copy=async url=>{try{await navigator.clipboard.writeText(url);setCopied(true)}catch{setCopied(false)}};
   const openView=v=>{nav('Form survei');setVitems(null);setView(v);window.scrollTo?.(0,0);setVlink('');setCopied(false);if(v.f&&!v.f.answers&&can.create)request('forms/'+v.f.id+'/token',{}).then(({token})=>token&&setVlink(urlOf(token))).catch(()=>{})};
   const makeLink=(id,replace,x)=>{if(replace&&!window.confirm('Perpanjang tautan? Alamat tautan tetap sama dan masa berlakunya dihitung ulang 30 hari dari sekarang.'))return;run(async()=>{setCopied(false);if(!id){const made=await request('forms',{customerNo:x.customerNo,period:x.period,items:vitems||undefined});id=made.id;setView(v=>({...v,f:{id}}))}const {token}=await request('forms/'+id+'/link',{});const url=urlOf(token);setVlink(url);await copy(url);await reload()})};
-  function go(p){setView(null);nav(p);setMpage(0);find('');filter('Semua status');edit(null);write(null);fail('')}
+  function go(p){setView(null);nav(p);if(p==='Form survei'&&data?.activePeriod){setPtype('Triwulan');setPv([data.activePeriod])}setMpage(0);find('');filter('Semua status');edit(null);write(null);fail('')}
   const rowsFor=list=>list.map(x=>{
     const f=forms.find(f=>f.customer_no===x.customerNo&&f.period===x.period);
     const inputLink = can.create && f && !f.answers && x.status === 'Menunggu jawaban' && (
@@ -248,6 +248,10 @@ export default function SurveyKepuasan(){
     </div>
     </>;
   })()}</>}
+  {page==='Data master'&&admin&&<section className="sk-panel sk-cutoff"><div className="sk-cutoff-head"><div><h2>Periode aktif <span className={'sk-tag s'+(data.activePeriod?2:0)}>{data.activePeriod?periodLabel(data.activePeriod):'Belum dipilih'}</span></h2><p>Periode ini otomatis tampil di tabel Form survei. Pengguna tetap bebas mengganti periode lewat filter.</p></div>
+  </div>
+    <div className="sk-ap" role="radiogroup" aria-label="Periode aktif">{[...new Set([...periods,...Array.from({length:4},(_,i)=>{const t=new Date().getFullYear()*4+Math.floor(new Date().getMonth()/3)-i;return Math.floor(t/4)+' T'+(t%4+1)})])].sort().reverse().map(p=>{const on=data.activePeriod===p;return <button key={p} type="button" role="radio" aria-checked={on} disabled={busy||!can.edit} className={on?'on':''} title={on?'Klik untuk menonaktifkan':'Jadikan periode aktif'} onClick={()=>run(async()=>{await request('active-period',{period:on?null:p});await reload()})}><i>{on&&<Check size={14} strokeWidth={3}/>}</i><span><b>{periodLabel(p)}</b><small>{periodRange(p)}</small></span>{on&&<em>Aktif</em>}</button>})}</div>
+    {!can.edit&&<p className="sk-note">Hanya pengguna dengan hak edit yang dapat mengubah.</p>}</section>}
   {page==='Data master'&&admin&&<div className="sk-tabs" role="tablist" aria-label="Data master">
     {[['so','Tarikan SO'],['kirim','Daftar terkirim & cut off']].map(([k,l])=><button key={k} role="tab" aria-selected={mtab===k} className={mtab===k?'on':''} onClick={()=>{setMtab(k);find('');setMpage(0)}}>{l}</button>)}
   </div>}
@@ -318,7 +322,7 @@ export default function SurveyKepuasan(){
       <Pager total={list.length} page={mpage} per={PER} onPage={setMpage}/>
     </section></>;
   })()}
-  {page==='Form survei'&&!view&&<section className="sk-panel"><div className="sk-title"><input placeholder="Cari customer atau no. customer" aria-label="Cari form" value={search} onChange={e=>find(e.target.value)}/></div>{orderTable}</section>}
+  {page==='Form survei'&&!view&&<section className="sk-panel"><div className="sk-title"><input placeholder="Cari customer atau no. customer" aria-label="Cari form" value={search} onChange={e=>find(e.target.value)}/>{chips}</div>{data.activePeriod&&<p className="sk-note">Periode aktif: <b>{periodLabel(data.activePeriod)}</b>. Ubah lewat filter Periode untuk melihat periode lain.</p>}{orderTable}</section>}
   {page==='Form survei'&&view&&(()=>{const {x}=view,f=(data.forms||[]).find(g=>g.id===view.f?.id)||view.f,done=!!f?.answers,d=daysLeft(f);
     const qs=f?.questions||data.activeQuestions||data.templates?.[0]?.questions||[];
     const form={period:x.period,customer:x.customer,sales:x.sales.join(', '),version:data.activeVersion,...f,questions:qs,items:vitems||f?.items||x.items||[]};

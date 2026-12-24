@@ -100,7 +100,9 @@ export function surveyRoutes(pool) {
     return String(f.sales||'').split(', ').some(n=>mine.has(n));
   };
   const sourceError=res=>res.status(502).json({error:'Data SO belum dapat dimuat dari database. Pastikan migrasi 055 sudah dijalankan, lalu coba lagi.'});
+  const ensureSettings=pool.query('CREATE TABLE IF NOT EXISTS kepuasan_settings(key text PRIMARY KEY,value text)').catch(e=>console.error('kepuasan_settings:',e.message));
   r.get('/master',async(req,res)=>{
+    await ensureSettings;
     let master;
     try{master=await loadSales(pool)}catch(e){console.error('survey sales source:',e.message);return sourceError(res)}
     const owners={};
@@ -120,7 +122,7 @@ export function surveyRoutes(pool) {
     const ownForms=admin?forms:forms.filter(f=>summary.some(row=>row.customerNo===f.customer_no&&row.period===f.period));
     const templates=admin?(await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC')).rows.map(withQuestions):[];
     const activeTemplate=templates[0]||withQuestions((await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC LIMIT 1')).rows[0]);
-    await sendJson(req,res,{admin,can:req.survey.can,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync:await salesSyncInfo(pool),cutoffs:(await pool.query('SELECT c.id,c.period,c.cutoff_at,c.so_count,c.row_count,u.name AS by FROM kepuasan_cutoffs c LEFT JOIN users u ON u.id=c.cutoff_by ORDER BY c.cutoff_at DESC,c.id DESC')).rows})});
+    await sendJson(req,res,{admin,can:req.survey.can,activePeriod:(await pool.query("SELECT value FROM kepuasan_settings WHERE key='active_period'")).rows[0]?.value||null,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync:await salesSyncInfo(pool),cutoffs:(await pool.query('SELECT c.id,c.period,c.cutoff_at,c.so_count,c.row_count,u.name AS by FROM kepuasan_cutoffs c LEFT JOIN users u ON u.id=c.cutoff_by ORDER BY c.cutoff_at DESC,c.id DESC')).rows})});
   });
   async function coverageRows(req){
     let f={};try{f=JSON.parse(req.query.f||'{}')}catch{}
@@ -154,6 +156,14 @@ export function surveyRoutes(pool) {
   });
   r.post('/sales/sync',need('edit'),async(req,res)=>{
     try{res.json({rows:await syncSales(pool)})}catch(e){console.error('survey sales sync:',e.message);res.status(502).json({error:'Sinkronisasi dari Akurasi gagal: '+e.message})}
+  });
+  r.post('/active-period',need('edit'),async(req,res)=>{
+    const period=req.body.period;
+    if(period!==null&&(typeof period!=='string'||!/^\d{4} T[1-4]$/.test(period)))return res.sendStatus(400);
+    await ensureSettings;
+    if(period===null)await pool.query("DELETE FROM kepuasan_settings WHERE key='active_period'");
+    else await pool.query("INSERT INTO kepuasan_settings(key,value) VALUES('active_period',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[period]);
+    res.json({activePeriod:period});
   });
   r.post('/cutoff',need('edit'),async(req,res)=>{
     const period=req.body.period;
