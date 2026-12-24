@@ -9,6 +9,8 @@ export const rangeText = p => {
   return MON[q * 3] + '–' + MON[q * 3 + 2] + ' ' + m[1];
 };
 const DOT = '.......................................................';
+// Urutan pilihan mengalir per kolom (kiri dulu, lalu kanan), sama seperti pratinjau.
+const flow = list => { const n = Math.ceil(list.length / 2); return Array.from({ length: n }, (_, r) => [list[r], list[r + n]]); };
 const nums = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
 
 const aspects = [
@@ -200,8 +202,7 @@ function wordHtml(form) {
     if (b.sign) return `<p style="margin-top:14pt">Hormat kami,<br><b>${esc(b.sign[0])}</b>, ${esc(b.sign[1])}</p>`;
     if (b.p) return `<p style="margin:0 0 6pt${b.soft ? ';color:#5a6b68' : ''}"><b>${esc(b.p[0])}</b>${esc(b.p[1] + (b.field ? DOT : ''))}</p>`;
     if (b.list) {
-      const rows = [];
-      for (let i = 0; i < b.list.length; i += 2) rows.push(`<tr>${[0, 1].map(j => { const x = b.list[i + j]; return `<td style="padding:2px 4px;width:50%;vertical-align:top">${x ? '&#9744; ' + esc(x) + (x === 'Lainnya' ? ': ................' : '') : ''}</td>`; }).join('')}</tr>`);
+      const rows = flow(b.list).map(pair => `<tr>${pair.map(x => `<td style="padding:2px 4px;width:50%;vertical-align:top">${x ? '&#9744; ' + esc(x) + (x === 'Lainnya' ? ': ................' : '') : ''}</td>`).join('')}</tr>`);
       return `<table style="width:100%;border-collapse:collapse;margin-bottom:8pt">${rows.join('')}</table>`;
     }
     if (b.line) return `<p>${esc(b.line)}</p>`;
@@ -221,19 +222,32 @@ export async function pdf(form) {
   const safe = s => String(s ?? '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7e\xa0-\xff–—•]/g, ' ');
   const need = h => { if (y + h > 280) { doc.addPage(); y = 20; } };
   const para = (bold, rest, soft) => {
-    doc.setFontSize(9.5);
-    doc.setFont('helvetica', 'bold');
-    const bl = bold ? doc.splitTextToSize(safe(bold), W) : [];
+    // Teks tebal dan lanjutannya mengalir dalam satu paragraf, seperti di pratinjau.
+    const FS = 9.5, LH = 4.5, SP = 0;
+    doc.setFontSize(FS);
+    const words = [];
+    const push = (txt, b) => String(txt || '').split(/\s+/).filter(Boolean).forEach(w => words.push({ w: safe(w), b }));
+    push(bold, true); push(rest, false);
+    const wid = x => { doc.setFont('helvetica', x.b ? 'bold' : 'normal'); return doc.getTextWidth(x.w); };
     doc.setFont('helvetica', 'normal');
-    const rl = rest ? doc.splitTextToSize(safe(rest.trim()), W) : [];
-    const h = (bl.length + rl.length) * 4.5 + 2;
+    const space = doc.getTextWidth(' ') + SP;
+    const lines = [[]]; let cur = 0;
+    for (const x of words) {
+      const ww = wid(x);
+      if (cur && cur + space + ww > W) { lines.push([]); cur = 0; }
+      lines.at(-1).push({ ...x, x: cur ? cur + space : 0 });
+      cur = (cur ? cur + space : 0) + ww;
+    }
+    const h = lines.length * LH + 2;
     need(h + 18);
-    doc.setTextColor(...INK);
-    doc.setFont('helvetica', 'bold');
-    bl.forEach(t => { doc.text(t, M, y + 3.4); y += 4.5; });
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(...(soft ? MUT : INK));
-    rl.forEach(t => { doc.text(t, M, y + 3.4); y += 4.5; });
+    for (const ln of lines) {
+      for (const x of ln) {
+        doc.setFont('helvetica', x.b ? 'bold' : 'normal');
+        doc.setTextColor(...(x.b || !soft ? INK : MUT));
+        doc.text(x.w, M + x.x, y + 3.4);
+      }
+      y += LH;
+    }
     y += 2;
   };
   const box = (cx, cy) => { doc.setDrawColor(124, 143, 139); doc.setLineWidth(0.25); doc.roundedRect(cx - 1.75, cy - 1.75, 3.5, 3.5, 0.7, 0.7); };
@@ -253,10 +267,11 @@ export async function pdf(form) {
     else if (b.list) {
       doc.setFontSize(9);
       const lines = b.list.map(x => doc.splitTextToSize(safe(x + (x === 'Lainnya' ? ': ................' : '')), W / 2 - 9));
-      for (let i = 0; i < lines.length; i += 2) {
-        const h = Math.max(lines[i].length, lines[i + 1]?.length || 1) * 4.2 + 1.4;
+      const n = Math.ceil(lines.length / 2);
+      for (let r = 0; r < n; r++) {
+        const h = Math.max(lines[r].length, lines[r + n]?.length || 1) * 4.2 + 1.4;
         need(h);
-        [0, 1].forEach(j => { const l = lines[i + j]; if (!l) return; const x = M + 1 + j * W / 2; box(x + 2, y + 2.2); doc.setFont('helvetica', 'normal'); doc.setTextColor(...INK); l.forEach((t, k) => doc.text(t, x + 6, y + 3.1 + k * 4.2)); });
+        [0, 1].forEach(j => { const l = lines[r + j * n]; if (!l) return; const x = M + 1 + j * W / 2; box(x + 2, y + 2.2); doc.setFont('helvetica', 'normal'); doc.setTextColor(...INK); l.forEach((t, k) => doc.text(t, x + 6, y + 3.1 + k * 4.2)); });
         y += h;
       }
       y += 2;

@@ -64,15 +64,15 @@ export function surveyRoutes(pool) {
   const tables=' FROM kepuasan_forms f JOIN kepuasan_templates t ON t.version=f.version ';
   r.post('/public',async(req,res)=>{
     const {token,answers}=req.body;
-    if(typeof token!=='string'|| !/^([a-f0-9]{64}|[A-Za-z0-9]{10})$/.test(token)) return res.sendStatus(404);
-    const digest=hash(token);
-    const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE token_hash=$1 AND expires_at>now() AND answers IS NULL',[digest]);
+    if(typeof token!=='string'|| !/^[A-Za-z0-9 _.\-]{3,100}$/.test(token)) return res.sendStatus(404);
+    const digests=[...new Set([hash(token),hash(token.toUpperCase())])];
+    const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE token_hash=ANY($1) AND expires_at>now() AND answers IS NULL',[digests]);
     if(!f) return res.status(410).json({error:'Tautan sudah digunakan, diganti, atau kedaluwarsa.'});
     const form=withQuestions(f);
     if(answers===undefined) return res.json({period:f.period,customer:f.customer,sales:f.sales,items:f.items,version:f.version,questions:form.questions});
     const clean=validateAnswers(form.questions,f.items,answers);
     if(!clean) return res.status(400).json({error:'Periksa kembali kelengkapan jawaban.'});
-    const result=await pool.query("UPDATE kepuasan_forms SET answers=$1,source='Publik',submitted_at=now(),token_hash=NULL,token=NULL WHERE token_hash=$2 AND expires_at>now() AND answers IS NULL",[clean,digest]);
+    const result=await pool.query("UPDATE kepuasan_forms SET answers=$1,source='Publik',submitted_at=now(),token_hash=NULL,token=NULL WHERE token_hash=ANY($2) AND expires_at>now() AND answers IS NULL",[clean,digests]);
     return res.sendStatus(result.rowCount?200:410);
   });
   r.use(async(req,res,next)=>{
@@ -190,8 +190,11 @@ export function surveyRoutes(pool) {
     res.sendStatus(result.rowCount?200:409);
   });
   r.post('/forms/:id/link',need('create'),async(req,res)=>{
-    {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
-    const token=shortToken();
+    const {rows:[g]}=await pool.query('SELECT sales,customer_no,period FROM kepuasan_forms WHERE id=$1',[req.params.id]);
+    if(!g)return res.sendStatus(404);
+    if(!(await canTouchForm(req,g)))return res.sendStatus(403);
+    // Format tautan: NO.CSR-KODEPERIODE, mis. CSR-029-BSSR-264 (26 = tahun 2026, 4 = triwulan 4)
+    const token=String(g.customer_no).trim().toUpperCase()+'-'+String(g.period).slice(2,4)+String(g.period).slice(-1);
     const result=await pool.query("UPDATE kepuasan_forms SET token_hash=$1,token=$3,expires_at=now()+interval '30 days' WHERE id=$2 AND answers IS NULL",[hash(token),req.params.id,token]);
     if(!result.rowCount)return res.sendStatus(409);
     res.json({token});

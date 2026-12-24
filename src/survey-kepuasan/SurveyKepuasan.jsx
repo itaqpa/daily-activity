@@ -5,7 +5,7 @@ import { FileText, FileSpreadsheet, Funnel, LayoutDashboard, Database, Files, Cl
 import { AnswerForm, request } from './form';
 import ForbiddenAccess from '../components/layouts/commons/ForbiddenAccess';
 import { Outlet } from 'react-router-dom';
-import { downloadPaper } from './paper';
+import { PaperForm, downloadPaper } from './paper';
 import { npsValue, itemName, PRODUCT_NAMES } from './scoring';
 import { report,analyze,downloadReport,NOTE } from './report';
 
@@ -92,10 +92,10 @@ export default function SurveyKepuasan(){
   const prevForms=(data?.forms||[]).filter(f=>previous&&f.period===previous&&inS(fc,[f.customer_no])),sections=report(forms,prevForms),rep=analyze(forms,prevForms);
   const mfilter=(r,withPeriod=true)=>(!withPeriod||inDate(r.tgl_pengiriman))&&inS(fs,[r.nama_salesman])&&inS(fc,[r.no_pelanggan||r.nama_pelanggan])&&inS(fp,[r.category_produk||'Lainnya']);
   const openCov=(title,group,period)=>{setCm({title,group,period,rows:null});setCmq('');setCmf({});setCms({k:'',d:1});setCmpg(0);request('master/coverage/detail?group='+group+(period?'&period='+encodeURIComponent(period):'')+'&f='+encodeURIComponent(JSON.stringify({type:ptype,pv,fs,fc,fp}))).then(r=>setCm(m=>m&&{...m,rows:r.rows})).catch(e=>{setCm(null);fail(e.message)})};
-  const urlOf=token=>location.origin+'/survei-pelanggan#'+token;
+  const urlOf=token=>location.origin+'/survei-pelanggan#'+encodeURIComponent(token);
   const copy=async url=>{try{await navigator.clipboard.writeText(url);setCopied(true)}catch{setCopied(false)}};
   const openView=v=>{nav('Form survei');setVitems(null);setView(v);window.scrollTo?.(0,0);setVlink('');setCopied(false);if(v.f&&!v.f.answers&&can.create)request('forms/'+v.f.id+'/token',{}).then(({token})=>token&&setVlink(urlOf(token))).catch(()=>{})};
-  const makeLink=(id,replace,x)=>{if(replace&&!window.confirm('Buat tautan baru? Tautan lama tidak akan berlaku lagi dan masa berlaku dihitung ulang 30 hari.'))return;run(async()=>{setCopied(false);if(!id){const made=await request('forms',{customerNo:x.customerNo,period:x.period,items:vitems||undefined});id=made.id;setView(v=>({...v,f:{id}}))}const {token}=await request('forms/'+id+'/link',{});const url=urlOf(token);setVlink(url);await copy(url);await reload()})};
+  const makeLink=(id,replace,x)=>{if(replace&&!window.confirm('Perpanjang tautan? Alamat tautan tetap sama dan masa berlakunya dihitung ulang 30 hari dari sekarang.'))return;run(async()=>{setCopied(false);if(!id){const made=await request('forms',{customerNo:x.customerNo,period:x.period,items:vitems||undefined});id=made.id;setView(v=>({...v,f:{id}}))}const {token}=await request('forms/'+id+'/link',{});const url=urlOf(token);setVlink(url);await copy(url);await reload()})};
   function go(p){setView(null);nav(p);setMpage(0);find('');filter('Semua status');edit(null);write(null);fail('')}
   const rowsFor=list=>list.map(x=>{
     const f=forms.find(f=>f.customer_no===x.customerNo&&f.period===x.period);
@@ -151,6 +151,7 @@ export default function SurveyKepuasan(){
     <main>
       <header className="sk-pagehead">
         <div className="sk-headtitle">
+          {page==='Form survei'&&view&&<button className="sk-back sk-back-i" title="Kembali ke daftar" aria-label="Kembali ke daftar" onClick={()=>setView(null)}><ArrowLeft size={18}/></button>}
           <span className="sk-headicon">{(()=>{const Icon=(pages.find(([p])=>p===page)||pages[0])[1];return <Icon size={22}/>})()}</span>
           <div>
             <small className="sk-eyebrow">Survey Kepuasan</small>
@@ -327,36 +328,49 @@ export default function SurveyKepuasan(){
     const until=f?.expires_at,created=until?new Date(new Date(until).getTime()-30*864e5):null;
     const hasLink=active&&vlink;
     return <div className="sk-detail">
-      <section className={'sk-panel sk-hero '+(!done&&can.create?(f&&!active?'bad':tone):'ok')}>
+      {/* Kartu hero lama dinonaktifkan: chip No. CSR, status, dan Isi manual pindah ke header Pratinjau form. */}
+      {false&&<section className={'sk-panel sk-hero '+(!done&&can.create?(f&&!active?'bad':tone):'ok')}>
         <div className="sk-dhead">
-        <button className="sk-back" onClick={()=>setView(null)}><ArrowLeft size={16}/> Kembali ke daftar</button>
-        <div className="sk-dtitle"><span className="sk-chip">{x.customerNo}</span><div><h2>{x.customer}</h2><p>{f?.sales||x.sales.join(', ')} · {periodLabel(x.period)} · {(form.items||[]).map(itemName).join(', ')}</p></div></div>
+        <div className="sk-dtitle"><span className="sk-chip">{x.customerNo}</span>{/* DISEMBUNYIKAN: nama customer dan info sales/periode/barang <div><h2>{x.customer}</h2><p>{f?.sales||x.sales.join(', ')} · {periodLabel(x.period)} · {(form.items||[]).map(itemName).join(', ')}</p></div> */}</div>
         <div className="sk-dright"><span className={'sk-tag s'+(done?2:f?1:0)}>{done?'Sudah diisi':f?'Menunggu jawaban':'Belum dibuat'}</span>
           {!done&&f&&can.create&&<button disabled={busy} onClick={()=>edit({...form,id:f.id,factors:data.factors})}>Isi manual</button>}
         </div>
         </div>
+        {/* DISEMBUNYIKAN: baris "Produk" (chip produk dan tombol Tambah produk).
         {!done&&can.create&&(()=>{const cur=form.items,opts=[...new Set([...Object.keys(PRODUCT_NAMES),'NON GTE','OTHER'])].filter(k=>!cur.includes(k));
           const setItems=async l=>{if(!l.length)return;if(f)await run(async()=>{await request('forms/'+f.id+'/items',{items:l});await reload()});else setVitems(l)};
           return <div className="sk-prodrow"><span>Produk:</span>{cur.map(k=><span className="sk-pchip" key={k}>{itemName(k)}<button type="button" aria-label={'Hapus '+k} disabled={busy||cur.length<2} onClick={()=>setItems(cur.filter(v=>v!==k))}>×</button></span>)}
             <select aria-label="Tambah produk" value="" disabled={busy} onChange={e=>e.target.value&&setItems([...cur,e.target.value])}><option value="">+ Tambah produk</option>{opts.map(k=><option key={k} value={k}>{itemName(k)}</option>)}</select></div>})()}
+        */}
+        {/* DISEMBUNYIKAN: kartu "Tautan survei customer" (alamat tautan, masa berlaku, sisa hari).
         {!done&&can.create&&<div className="sk-linkcard">
         <div className="sk-lc-title"><h3><Link2 size={16}/> Tautan survei customer</h3>{active&&<span className={'sk-cd '+tone}>{d<=14&&'⚠ '}Sisa {d} hari</span>}</div>
         {active?<>
-          {vlink?<div className="sk-lp-row"><input aria-label="Tautan publik" readOnly value={vlink} onFocus={e=>e.target.select()}/><button className="sk-btn-primary" onClick={()=>run(()=>copy(vlink))}>{copied?<><Check size={14}/> Tersalin</>:<><Copy size={14}/> Salin</>}</button><a className="sk-btn" href={vlink} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Buka</a><button disabled={busy} onClick={()=>makeLink(f.id,true)}><RefreshCw size={14}/> Ganti tautan</button></div>
-          :<p className="sk-lp-warn">Alamat tautan lama tidak tersimpan. Buat tautan baru untuk menyalinnya (tautan lama tidak berlaku lagi). <button className="sk-btn-primary" disabled={busy} onClick={()=>makeLink(f.id,true)}>Buat tautan baru</button></p>}
+          {vlink?<div className="sk-lp-row"><input aria-label="Tautan publik" readOnly value={vlink} onFocus={e=>e.target.select()}/></div>
+          :<p className="sk-lp-warn">Alamat tautan lama tidak tersimpan. Buat tautan baru untuk menyalinnya (tautan lama tidak berlaku lagi).</p>}
           <div className="sk-lc-grid"><div><small>Dibuat</small><b>{fmt(created)}</b></div><div><small>Berlaku sampai</small><b>{fmt(until)}</b></div><div><small>Masa berlaku</small><b>30 hari · sisa {d} hari</b></div><div><small>Pemakaian</small><b>Sekali pakai</b></div></div>
           <div className="sk-lc-bar"><u style={{width:Math.max(3,Math.min(100,d/30*100))+'%'}}/></div>
           {d<=14&&<p className="sk-lp-warn">Tautan akan berakhir {d<=7?'sangat ':''}segera. Ingatkan customer atau ganti tautan agar berlaku 30 hari lagi.</p>}
         </>:<>
           <p className="sk-lc-empty">{f?.expires_at?'Tautan sebelumnya sudah kedaluwarsa. ':'Tautan belum dibuat. '}Periksa pratinjau form di bawah. Jika sudah sesuai, buat tautan (berlaku 30 hari, sekali pakai) lalu kirim ke customer.</p>
-          <div className="sk-lp-row"><button className="sk-btn-primary" disabled={busy} onClick={()=>makeLink(f?.id,false,x)}><Link2 size={15}/> Buat tautan</button></div>
         </>}
       </div>}
-      </section>
-      <section className="sk-panel sk-prev"><div className="sk-title"><div><h2>Pratinjau form</h2><p>{note}</p></div>
-        <div className="sk-actions">
-          {['PDF','Word'].map(t=><button key={t} type="button" disabled={busy} title={'Unduh form cetak ('+t+')'} onClick={()=>run(()=>downloadPaper(t,form))}>{t==='PDF'?<FileText size={15}/>:<Download size={15}/>} {t}</button>)}</div></div>
-        <div className="sk sk-public sk-previewbox"><AnswerForm key={(f?.id||'new')+(done?'a':'')+form.items.join()} form={form} readOnly/></div></section>
+        */}
+      </section>}
+      <section className="sk-panel sk-prev"><div className="sk-title"><div><h2>Pratinjau form</h2><div className="sk-prevmeta"><span className="sk-chip">{x.customerNo}</span><span className={'sk-tag s'+(done?2:f?1:0)}>{done?'Sudah diisi':f?'Menunggu jawaban':'Belum dibuat'}</span>{!done&&f&&can.create&&<button type="button" disabled={busy} onClick={()=>edit({...form,id:f.id,factors:data.factors})}>Isi manual</button>}</div></div>
+        <div className="sk-actions sk-tools">
+          {!done&&can.create&&<>
+            {hasLink&&<>
+              <button type="button" className="sk-btn-primary" onClick={()=>run(()=>copy(vlink))}>{copied?<><Check size={14}/> Link tersalin</>:<><Copy size={14}/> Salin link</>}</button>
+              <a className="sk-btn" href={vlink} target="_blank" rel="noreferrer"><ExternalLink size={14}/> Buka form</a>
+            </>}
+            <button type="button" disabled={busy} onClick={()=>makeLink(f?.id,!!active,x)}>
+              {active?<RefreshCw size={14}/>:<Link2 size={15}/>} {active||f?.expires_at?'Perpanjang tautan':'Buat tautan'}
+            </button>
+          </>}
+          {['PDF','Word'].map(t=><button key={t} type="button" disabled={busy} title={'Unduh form cetak ('+t+')'} onClick={()=>run(()=>downloadPaper(t,form))}><FileText size={16} className={t==='PDF'?'ic-pdf':'ic-word'}/> {t}</button>)}</div></div>
+        {done?<div className="sk sk-public sk-previewbox"><AnswerForm key={(f?.id||'new')+'a'+form.items.join()} form={form} readOnly note={note}/></div>
+        :<div className="sk-paperwrap"><PaperForm form={form}/></div>}</section>
     </div>})()}
   {page==='Master pertanyaan'&&admin&&data.templates[0]&&(()=>{
     const active=data.templates[0],archive=data.templates.slice(1);

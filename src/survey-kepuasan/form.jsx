@@ -117,7 +117,7 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
 }
 export function PublicSurvey(){
   const [form,set]=useState(null),[msg,message]=useState('Memuat formulir…');
-  const token=location.hash.slice(1);
+  const token=(()=>{const h=location.hash.slice(1);try{return decodeURIComponent(h)}catch{return h}})();
   const formId=new URLSearchParams(location.search).get('form');
   const staffEntry=!token && !!formId;
   useEffect(()=>{
