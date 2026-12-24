@@ -57,7 +57,7 @@ export function report(forms,previous=[]){
   };
   function v(x){return x==null?'–':Number(x.toFixed(1))}
 }
-export async function downloadReport(type, title, sections){
+export async function downloadReport(type, title, sections, meta){
   if(type==='Excel'){
     const x=await import('xlsx');const book=x.utils.book_new();
     Object.entries(sections).forEach(([k,v])=>x.utils.book_append_sheet(book,x.utils.aoa_to_sheet(v),k));
@@ -65,11 +65,59 @@ export async function downloadReport(type, title, sections){
   }
   if(type==='PDF'){
     const {jsPDF}=await import('jspdf');const {autoTable}=await import('jspdf-autotable');
-    const doc=new jsPDF({orientation:'landscape'});doc.text(title,14,15);
+    const doc=new jsPDF({unit:'pt',format:'a4'}),W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=40;
+    const G=[23,65,62],T=[42,122,112],GOLD=[220,199,158],INK=[15,23,42],MUT=[100,116,139],LINE=[226,232,240],RED=[220,38,38];
+    const info=meta||{};
+    const band=()=>{doc.setFillColor(...G);doc.rect(0,0,W,96,'F');doc.setFillColor(...GOLD);doc.rect(0,96,W,3,'F')};
+    band();
+    doc.setTextColor(...GOLD);doc.setFont('helvetica','bold');doc.setFontSize(8.5);doc.text('SURVEY KEPUASAN PELANGGAN  ·  AQPA INDONESIA',M,34);
+    doc.setTextColor(255,255,255);doc.setFontSize(22);doc.text('Laporan Kepuasan Pelanggan',M,60);
+    doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(210,225,222);
+    doc.text([info.period||title,info.filters].filter(Boolean).join('   ·   '),M,80,{maxWidth:W-2*M});
+    doc.setFontSize(8);doc.text('Dicetak '+new Date().toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'}),W-M,34,{align:'right'});
+    let y=122;
+    const kpi=info.kpi||[];
+    if(kpi.length){
+      const gap=10,w=(W-2*M-gap*(kpi.length-1))/kpi.length;
+      kpi.forEach(([label,value],i)=>{
+        const x=M+i*(w+gap),main=i===0;
+        doc.setFillColor(...(main?G:[248,250,252]));doc.setDrawColor(...(main?G:LINE));doc.roundedRect(x,y,w,64,8,8,'FD');
+        doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...(main?GOLD:MUT));doc.text(String(label),x+12,y+18,{maxWidth:w-20});
+        doc.setFont('helvetica','bold');doc.setFontSize(20);doc.setTextColor(...(main?[255,255,255]:INK));doc.text(String(value),x+12,y+46);
+      });
+      y+=64+22;
+    }
+    const need=h=>{if(y+h>H-56){doc.addPage();y=M}};
+    const heading=t=>{need(60);doc.setFillColor(...T);doc.roundedRect(M,y-10,3.5,14,1.5,1.5,'F');doc.setFont('helvetica','bold');doc.setFontSize(12);doc.setTextColor(...INK);doc.text(t,M+11,y+1);y+=12};
+    const barSection=t=>/skala 5/.test(t);
     for(const [k,[head,...body]] of Object.entries(sections)){
-      let y=(doc.lastAutoTable?.finalY||17)+10;if(y>170){doc.addPage();y=16}
-      doc.setFontSize(12);doc.text(k,14,y);autoTable(doc,{startY:y+3,head:[head],body,styles:{fontSize:8}});
-    }doc.save(title+'.pdf');return;
+      if(k==='Ringkasan')continue;
+      if(!body.length)continue;
+      heading(k);
+      if(k==='Kesimpulan'){
+        doc.setFont('helvetica','normal');doc.setFontSize(9.5);
+        for(const [t] of body){
+          const lines=doc.splitTextToSize(String(t),W-2*M-24);need(lines.length*13+10);
+          doc.setFillColor(...T);doc.circle(M+5,y+5,2.2,'F');doc.setTextColor(...INK);doc.text(lines,M+16,y+8);y+=lines.length*13+7;
+        }
+        y+=12;continue;
+      }
+      const bars=barSection(k),num=head.map((h,i)=>/^(Rata-rata|Jumlah|Dikirim|Menjawab|CSI|NPS|Total|Rekomendasi|Nilai rendah)/.test(h)?i:-1).filter(i=>i>=0);
+      const cs={};head.forEach((_,i)=>{if(num.includes(i))cs[i]={halign:'center',cellWidth:bars&&i===1?120:undefined}});
+      autoTable(doc,{startY:y,head:[head],body:body.map(r=>r.map(c=>String(c??'–'))),theme:'plain',margin:{left:M,right:M,bottom:56},
+        styles:{font:'helvetica',fontSize:8.5,cellPadding:{top:5,bottom:5,left:7,right:7},textColor:INK,lineColor:LINE,lineWidth:{bottom:0.5},overflow:'linebreak',valign:'middle'},
+        headStyles:{fillColor:G,textColor:[255,255,255],fontStyle:'bold',lineWidth:0},
+        alternateRowStyles:{fillColor:[246,249,248]},columnStyles:cs,
+        didParseCell:d=>{if(d.section==='head'&&num.includes(d.column.index)&&!(bars&&d.column.index===1))d.cell.styles.halign='center';if(d.section==='body'&&bars&&d.column.index===1){d.cell.text=[d.cell.text[0]]}
+          if(d.section==='body'&&bars&&d.column.index===1){const v=parseFloat(String(d.cell.raw).replace(',','.'));if(v<4)d.cell.styles.textColor=RED;d.cell.styles.fontStyle='bold';d.cell.styles.halign='left'}},
+        didDrawCell:d=>{if(bars&&d.section==='body'&&d.column.index===1){const v=parseFloat(String(d.cell.raw).replace(',','.'));if(!isNaN(v)){const x=d.cell.x+34,w=d.cell.width-44,yy=d.cell.y+d.cell.height/2-2;doc.setFillColor(...LINE);doc.roundedRect(x,yy,w,4,2,2,'F');doc.setFillColor(...(v<4?RED:T));doc.roundedRect(x,yy,Math.max(3,w*Math.min(v,5)/5),4,2,2,'F')}}}
+      });
+      y=doc.lastAutoTable.finalY+22;
+    }
+    need(60);doc.setFont('helvetica','italic');doc.setFontSize(8);doc.setTextColor(...MUT);doc.text(doc.splitTextToSize(info.note||'',W-2*M),M,y);
+    const n=doc.getNumberOfPages();
+    for(let i=1;i<=n;i++){doc.setPage(i);doc.setDrawColor(...LINE);doc.line(M,H-36,W-M,H-36);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(...MUT);doc.text('AQPA Indonesia · Survey Kepuasan Pelanggan',M,H-22);doc.text('Halaman '+i+' dari '+n,W-M,H-22,{align:'right'})}
+    doc.save(title+'.pdf');return;
   }
   const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const html='<html><meta charset="utf-8"><h1>'+esc(title)+'</h1>'+Object.entries(sections).map(([k,rows])=>'<h2>'+esc(k)+'</h2><table border="1">'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>').join('')+'</table>').join('')+'</html>';
