@@ -141,3 +141,10 @@ export async function salesSyncInfo(pool) {
   const { rows: [row] } = await pool.query('SELECT synced_at,row_count,error,error_at FROM kepuasan_sales_sync WHERE id=1');
   return { syncedAt: row?.synced_at ?? null, rows: row?.row_count ?? 0, error: row?.error ?? null, errorAt: row?.error_at ?? null, running: !!running };
 }
+
+// Hanya membaca database (tanpa memanggil API): menutup triwulan begitu tanggalnya lewat.
+export function startAutoCutoff(pool) {
+  const check = () => autoCutoff(pool).catch(e => console.error('survey auto cutoff:', e.message));
+  check();
+  setInterval(check, 15 * 60 * 1000).unref();
+}
