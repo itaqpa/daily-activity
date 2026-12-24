@@ -37,13 +37,14 @@ const periodRange=p=>{const m=/^(\d{4}) T([1-4])$/.exec(p||'');if(!m)return '';c
 const periodLabel=p=>p.replace(/(.*) T(.*)/,'Triwulan $2 · $1');
 export default function SurveyKepuasan(){
   const [data,set]=useState(null),[page,nav]=useState('Dashboard'),[period,choose]=useState(''),[error,fail]=useState(''),[busy,working]=useState(false);
-  const [search,find]=useState(''),[status,filter]=useState('Semua status'),[editing,edit]=useState(null),[vitems,setVitems]=useState(null),[link,showLink]=useState(''),[draft,write]=useState(null),[preview,setPreview]=useState(false),[copied,setCopied]=useState(false),[vlink,setVlink]=useState(''),[vcheck,setVcheck]=useState(false),[view,setView]=useState(null),[allSales,setAllSales]=useState(false),[follow,setFollow]=useState('Semua'),[mpage,setMpage]=useState(0),[mtab,setMtab]=useState('so'),[kperiod,setKperiod]=useState(''),[cperiod,setCperiod]=useState('');
+  const [search,find]=useState(''),[status,filter]=useState('Semua status'),[editing,edit]=useState(null),[vitems,setVitems]=useState(null),[mrows,setMrows]=useState(null),[link,showLink]=useState(''),[draft,write]=useState(null),[preview,setPreview]=useState(false),[copied,setCopied]=useState(false),[vlink,setVlink]=useState(''),[vcheck,setVcheck]=useState(false),[view,setView]=useState(null),[allSales,setAllSales]=useState(false),[follow,setFollow]=useState('Semua'),[mpage,setMpage]=useState(0),[mtab,setMtab]=useState('so'),[kperiod,setKperiod]=useState(''),[cperiod,setCperiod]=useState('');
   const {user:authUser,logout}=useAuth(),navigate=useNavigate();
   const userName=authUser?.name||data?.user?.name||'User';
   function signOut(){if(window.confirm('Keluar dari akun ini?')){logout();navigate('/')}}
-  async function reload(){set(await request('master'))}
+  async function reload(){set(await request('master'));setMrows(null)}
   async function run(fn){working(true);fail('');try{await fn()}catch(e){fail(e.message)}finally{working(false)}}
   useEffect(()=>{run(reload)},[]);
+  useEffect(()=>{if(page==='Data master'&&data?.admin&&!mrows)request('master/rows').then(r=>setMrows(r.rows)).catch(e=>fail(e.message))},[page,data,mrows]);
   const admin=data?.admin,can=data?.can||(data?.admin?{view:true,viewAll:true,create:true,edit:true,export:true}:{}),all=data?.summary||[],periods=[...new Set(all.map(x=>x.period))].sort().reverse(),selected=period||periods[0]||'';
   const records=all.filter(x=>x.period===selected),forms=(data?.forms||[]).filter(x=>x.period===selected);
   const done=records.filter(x=>x.status==='Sudah diisi').length;
@@ -184,8 +185,9 @@ export default function SurveyKepuasan(){
   {page==='Data master'&&admin&&<div className="sk-tabs" role="tablist" aria-label="Data master">
     {[['so','Tarikan SO'],['kirim','Daftar terkirim & cut off']].map(([k,l])=><button key={k} role="tab" aria-selected={mtab===k} className={mtab===k?'on':''} onClick={()=>{setMtab(k);find('');setMpage(0)}}>{l}</button>)}
   </div>}
-  {page==='Data master'&&admin&&mtab==='so'&&(()=>{
-    const matches=data.master.filter(x=>Object.values(x).join(' ').toLowerCase().includes(search.toLowerCase()));
+  {page==='Data master'&&admin&&!mrows&&<section className="sk-panel"><p>Memuat data master…</p></section>}
+  {page==='Data master'&&admin&&mrows&&mtab==='so'&&(()=>{
+    const matches=mrows.filter(x=>Object.values(x).join(' ').toLowerCase().includes(search.toLowerCase()));
     const PER=100,sync=data.sync||{},from=Math.min(mpage,Math.max(Math.ceil(matches.length/PER)-1,0))*PER;
     const when=sync.syncedAt?new Date(sync.syncedAt).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):null;
     return <section className="sk-panel">
@@ -210,9 +212,9 @@ export default function SurveyKepuasan(){
           <td><span className={'sk-tag s'+(value?(auto?1:2):0)}>{value?(auto?'Otomatis dari nama':'Manual'):'Belum ditugaskan'}</span></td></tr>})}</tbody></table></div>}
     </section>;
   })()}
-  {page==='Data master'&&admin&&mtab==='kirim'&&(()=>{
+  {page==='Data master'&&admin&&mrows&&mtab==='kirim'&&(()=>{
     const cutoffs=data.cutoffs||[];
-    const shipped=data.master.filter(x=>x.terkirim);
+    const shipped=mrows.filter(x=>x.terkirim);
     const pendingRows=shipped.filter(x=>!x.period);
     const pendingSo=new Set(pendingRows.map(x=>x.no_so)).size;
     const closedPeriods=[...new Set(cutoffs.map(c=>c.period))].sort().reverse();
@@ -234,7 +236,7 @@ export default function SurveyKepuasan(){
     <section className="sk-panel sk-cutoff">
       <div className="sk-cutoff-head"><div><h2>Tutup periode <span className={'sk-tag s'+(pendingSo?1:2)}>{pendingSo?pendingSo+' SO menunggu cut off':'Semua data sudah masuk periode'}</span></h2>
         <p>Pengiriman yang sudah terkirim terkumpul di satu daftar. Saat admin menekan <b>Tutup Periode</b>, seluruh data baru yang menunggu masuk ke daftar triwulan yang dipilih dan tercatat di riwayat cut off.</p></div>
-        <div className="sk-actions">{can.edit?<><select aria-label="Triwulan tujuan" value={target} onChange={e=>setCperiod(e.target.value)}>{quarters.map(p=><option key={p} value={p}>{periodLabel(p)}</option>)}</select>
+        <div className="sk-actions">{can.edit?<><select aria-label="Triwulan tujuan" value={target} onChange={e=>{setCperiod(e.target.value);setKperiod(e.target.value);setMpage(0)}}>{quarters.map(p=><option key={p} value={p}>{periodLabel(p)}</option>)}</select>
           <button className="sk-btn-primary" disabled={busy||!pendingSo} onClick={()=>{if(window.confirm('Tutup periode untuk '+periodLabel(target)+'?\n\n'+pendingSo+' SO ('+pendingRows.length+' baris) yang menunggu akan masuk ke '+periodLabel(target)+'. Tindakan ini tercatat dan tidak dapat dibatalkan.'))run(async()=>{await request('cutoff',{period:target});setKperiod(target);setMpage(0);await reload()})}}>Tutup Periode</button></>:<span className="sk-note">Hanya pengguna dengan hak edit yang dapat menutup periode.</span>}</div></div>
     </section>
     <section className="sk-panel">

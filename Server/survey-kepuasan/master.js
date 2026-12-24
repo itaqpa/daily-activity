@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { legacyQuestions, cleanQuestions, validateAnswers, withQuestions, FACTORS } from './questions.js';
 import { surveyAccess } from './access.js';
-import { loadSales, syncSales, salesSyncInfo, closePeriod } from './salesSource.js';
+import { loadSales, syncSales, salesSyncInfo, closePeriod, startAutoCutoff } from './salesSource.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const factors = FACTORS;
@@ -29,6 +29,7 @@ function grouped(rows) {
 }
 const cleanItems=l=>[...new Set((Array.isArray(l)?l:[]).map(v=>String(v).trim()).filter(v=>v&&v.length<=20))].slice(0,30);
 export function surveyRoutes(pool) {
+  startAutoCutoff(pool);
   const r=Router();
   r.use((req,res,next)=>{res.set('Cache-Control','private, no-store');next()});
   const fields='f.id,f.so,f.customer_no,f.period,f.customer,f.items,f.version,f.sales,t.aspects,t.questions';
@@ -90,7 +91,11 @@ export function surveyRoutes(pool) {
     }
     const ownForms=admin?forms:forms.filter(f=>summary.some(row=>row.customerNo===f.customer_no&&row.period===f.period));
     const templates=admin?(await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC')).rows.map(withQuestions):[];
-    res.json({admin,can:req.survey.can,activeQuestions:(withQuestions((await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC LIMIT 1')).rows[0])||{}).questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{master,templates,factors,accounts,owners,autoOwners,salesNames,sync:await salesSyncInfo(pool),cutoffs:(await pool.query('SELECT c.id,c.period,c.cutoff_at,c.so_count,c.row_count,u.name AS by FROM kepuasan_cutoffs c LEFT JOIN users u ON u.id=c.cutoff_by ORDER BY c.cutoff_at DESC,c.id DESC')).rows})});
+    res.json({admin,can:req.survey.can,activeQuestions:(withQuestions((await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC LIMIT 1')).rows[0])||{}).questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync:await salesSyncInfo(pool),cutoffs:(await pool.query('SELECT c.id,c.period,c.cutoff_at,c.so_count,c.row_count,u.name AS by FROM kepuasan_cutoffs c LEFT JOIN users u ON u.id=c.cutoff_by ORDER BY c.cutoff_at DESC,c.id DESC')).rows})});
+  });
+  r.get('/master/rows',async(req,res)=>{
+    if(!req.surveyAdmin)return res.sendStatus(403);
+    try{res.json({rows:await loadSales(pool)})}catch(e){console.error('survey sales source:',e.message);sourceError(res)}
   });
   r.post('/owners',need('edit'),async(req,res)=>{
     let names;
