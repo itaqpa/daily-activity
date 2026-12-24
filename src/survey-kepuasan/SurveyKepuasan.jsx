@@ -68,7 +68,7 @@ export default function SurveyKepuasan(){
   async function reload(){set(await request('master'));setMrows(null)}
   async function run(fn){working(true);fail('');try{await fn()}catch(e){fail(e.message)}finally{working(false)}}
   useEffect(()=>{run(reload)},[]);
-  useEffect(()=>{if(page==='Data master'&&data?.admin&&!mrows)request('master/rows').then(r=>setMrows(r.rows)).catch(e=>fail(e.message))},[page,data,mrows]);
+  useEffect(()=>{if(page==='Data master'&&data?.admin&&!mrows)request('master/rows').then(r=>setMrows(r.rows.map(x=>({...x,_h:Object.values(x).join(' ').toLowerCase()})))).catch(e=>fail(e.message))},[page,data,mrows]);
   const admin=data?.admin,can=data?.can||(data?.admin?{view:true,viewAll:true,create:true,edit:true,export:true}:{}),all=data?.summary||[],periods=[...new Set(all.map(x=>x.period))].sort().reverse();
   const opts=ptype==='Triwulan'?periods:ptype==='Tahunan'?[...new Set(periods.map(p=>p.slice(0,4)))]:[...new Set(all.flatMap(x=>x.months||[]))].sort().reverse();
   const pvs=pv,selected=ptype==='Triwulan'&&pvs?.length===1?pvs[0]:'';
@@ -237,7 +237,7 @@ export default function SurveyKepuasan(){
   </div>}
   {page==='Data master'&&admin&&!mrows&&<section className="sk-panel"><p>Memuat data master…</p></section>}
   {page==='Data master'&&admin&&mrows&&mtab==='so'&&(()=>{
-    const matches=sortBy(mrows.filter(x=>mfilter(x)).filter(x=>Object.values(x).join(' ').toLowerCase().includes(search.toLowerCase())),columns[srt.k]?(x=>x[srt.k]):null);
+    const matches=sortBy(mrows.filter(x=>mfilter(x)).filter(x=>x._h.includes(search.toLowerCase())),columns[srt.k]?(x=>x[srt.k]):null);
     const PER=100,sync=data.sync||{},from=Math.min(mpage,Math.max(Math.ceil(matches.length/PER)-1,0))*PER;
     const when=sync.syncedAt?new Date(sync.syncedAt).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):null;
     return <section className="sk-panel">
