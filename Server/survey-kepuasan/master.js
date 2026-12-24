@@ -18,10 +18,12 @@ function grouped(rows) {
   for (const row of rows.filter(row => row.period)) {
     const customerNo = row.no_pelanggan || row.nama_pelanggan;
     const key = customerNo + '/' + row.period;
-    if (!groups.has(key)) groups.set(key,{ customerNo, period:row.period, customer:row.nama_pelanggan, sos:[], sales:[], items:[] });
+    if (!groups.has(key)) groups.set(key,{ customerNo, period:row.period, customer:row.nama_pelanggan, sos:[], sales:[], items:[], months:[] });
     const group = groups.get(key);
     if (!group.sos.includes(row.no_so)) group.sos.push(row.no_so);
     if (!group.sales.includes(row.nama_salesman)) group.sales.push(row.nama_salesman);
+    const month = row.tgl_pengiriman && row.tgl_pengiriman.slice(0,7);
+    if (month && !group.months.includes(month)) group.months.push(month);
     const type = row.category_produk || 'Lainnya';
     if (!group.items.includes(type)) group.items.push(type);
   }
