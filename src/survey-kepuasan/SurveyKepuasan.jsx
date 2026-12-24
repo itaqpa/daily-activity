@@ -5,6 +5,7 @@ import { FileText, FileSpreadsheet, Funnel, LayoutDashboard, Database, Files, Cl
 import { AnswerForm, request } from './form';
 import ForbiddenAccess from '../components/layouts/commons/ForbiddenAccess';
 import { Outlet } from 'react-router-dom';
+import { PaperForm, downloadPaper } from './paper';
 import { npsValue, itemName, PRODUCT_NAMES } from './scoring';
 import { report,analyze,downloadReport,NOTE } from './report';
 
@@ -61,7 +62,7 @@ const quarterOf=d=>d.slice(0,4)+' T'+Math.ceil(Number(d.slice(5,7))/3);
 const periodLabel=p=>p.replace(/(.*) T(.*)/,'Triwulan $2 · $1');
 export default function SurveyKepuasan(){
   const [data,set]=useState(null),[page,nav]=useState('Dashboard'),[period,choose]=useState(''),[error,fail]=useState(''),[busy,working]=useState(false);
-  const [search,find]=useState(''),[status,filter]=useState('Semua status'),[editing,edit]=useState(null),[vitems,setVitems]=useState(null),[mrows,setMrows]=useState(null),[fopen,setFopen]=useState(false),[ptype,setPtype]=useState('Triwulan'),[pv,setPv]=useState(null),[fs,setFs]=useState(null),[fc,setFc]=useState(null),[fp,setFp]=useState(null),[fst,setFst]=useState(null),[srt,setSrt]=useState({k:'',d:1}),[link,showLink]=useState(''),[draft,write]=useState(null),[preview,setPreview]=useState(false),[copied,setCopied]=useState(false),[vlink,setVlink]=useState(''),[vcheck,setVcheck]=useState(false),[view,setView]=useState(null),[allSales,setAllSales]=useState(false),[follow,setFollow]=useState('Semua'),[mpage,setMpage]=useState(0),[mtab,setMtab]=useState('so'),[kperiod,setKperiod]=useState(''),[cperiod,setCperiod]=useState('');
+  const [search,find]=useState(''),[status,filter]=useState('Semua status'),[editing,edit]=useState(null),[vitems,setVitems]=useState(null),[mrows,setMrows]=useState(null),[pmode,setPmode]=useState('cetak'),[fopen,setFopen]=useState(false),[ptype,setPtype]=useState('Triwulan'),[pv,setPv]=useState(null),[fs,setFs]=useState(null),[fc,setFc]=useState(null),[fp,setFp]=useState(null),[fst,setFst]=useState(null),[srt,setSrt]=useState({k:'',d:1}),[link,showLink]=useState(''),[draft,write]=useState(null),[preview,setPreview]=useState(false),[copied,setCopied]=useState(false),[vlink,setVlink]=useState(''),[vcheck,setVcheck]=useState(false),[view,setView]=useState(null),[allSales,setAllSales]=useState(false),[follow,setFollow]=useState('Semua'),[mpage,setMpage]=useState(0),[mtab,setMtab]=useState('so'),[kperiod,setKperiod]=useState(''),[cperiod,setCperiod]=useState('');
   const {user:authUser,logout}=useAuth(),navigate=useNavigate();
   const userName=authUser?.name||data?.user?.name||'User';
   function signOut(){if(window.confirm('Keluar dari akun ini?')){logout();navigate('/')}}
@@ -91,7 +92,7 @@ export default function SurveyKepuasan(){
   const mfilter=(r,withPeriod=true)=>(!withPeriod||inDate(r.tgl_pengiriman))&&inS(fs,[r.nama_salesman])&&inS(fc,[r.no_pelanggan||r.nama_pelanggan])&&inS(fp,[r.category_produk||'Lainnya']);
   const urlOf=token=>location.origin+'/survei-pelanggan#'+token;
   const copy=async url=>{try{await navigator.clipboard.writeText(url);setCopied(true)}catch{setCopied(false)}};
-  const openView=v=>{nav('Form survei');setVitems(null);setView(v);window.scrollTo?.(0,0);setVlink('');setCopied(false);if(v.f&&!v.f.answers&&can.create)request('forms/'+v.f.id+'/token',{}).then(({token})=>token&&setVlink(urlOf(token))).catch(()=>{})};
+  const openView=v=>{nav('Form survei');setVitems(null);setPmode(v.f?.answers?'online':'cetak');setView(v);window.scrollTo?.(0,0);setVlink('');setCopied(false);if(v.f&&!v.f.answers&&can.create)request('forms/'+v.f.id+'/token',{}).then(({token})=>token&&setVlink(urlOf(token))).catch(()=>{})};
   const makeLink=(id,replace,x)=>{if(replace&&!window.confirm('Buat tautan baru? Tautan lama tidak akan berlaku lagi dan masa berlaku dihitung ulang 30 hari.'))return;run(async()=>{setCopied(false);if(!id){const made=await request('forms',{customerNo:x.customerNo,period:x.period,items:vitems||undefined});id=made.id;setView(v=>({...v,f:{id}}))}const {token}=await request('forms/'+id+'/link',{});const url=urlOf(token);setVlink(url);await copy(url);await reload()})};
   function go(p){setView(null);nav(p);setMpage(0);find('');filter('Semua status');edit(null);write(null);fail('')}
   const rowsFor=list=>list.map(x=>{
@@ -338,8 +339,11 @@ export default function SurveyKepuasan(){
         </>}
       </div>}
       </section>
-      <section className="sk-panel sk-prev"><div className="sk-title"><h2>Pratinjau form</h2><p>{note}</p></div>
-        <div className="sk sk-public sk-previewbox"><AnswerForm key={(f?.id||'new')+(done?'a':'')+form.items.join()} form={form} readOnly note={note}/></div></section>
+      <section className="sk-panel sk-prev"><div className="sk-title"><div><h2>Pratinjau form</h2><p>{note}</p></div>
+        <div className="sk-actions"><span className="sk-seg2">{[['cetak','Form cetak'],['online','Tampilan online']].map(([k,l])=><button key={k} type="button" className={pmode===k?'on':''} onClick={()=>setPmode(k)}>{l}</button>)}</span>
+          {['PDF','Word'].map(t=><button key={t} type="button" disabled={busy} title={'Unduh form cetak ('+t+')'} onClick={()=>run(()=>downloadPaper(t,form))}>{t==='PDF'?<FileText size={15}/>:<Download size={15}/>} {t}</button>)}</div></div>
+        {pmode==='cetak'?<div className="sk-paperwrap"><PaperForm form={form}/></div>
+        :<div className="sk sk-public sk-previewbox"><AnswerForm key={(f?.id||'new')+(done?'a':'')+form.items.join()} form={form} readOnly note={note}/></div>}</section>
     </div>})()}
   {page==='Master pertanyaan'&&admin&&data.templates[0]&&(()=>{
     const active=data.templates[0],archive=data.templates.slice(1);
