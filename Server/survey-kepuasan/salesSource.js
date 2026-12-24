@@ -1,8 +1,7 @@
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 50;
-const DEFAULT_FROM = '2026-10-01';
+const DEFAULT_FROM = '2026-01-01';
 const LOOKBACK_MONTHS = 3;
-const STALE_MS = 6 * 60 * 60 * 1000;
 const INSERT_CHUNK = 500;
 const FIELDS = ['no_so','tgl_so','no_pelanggan','nama_pelanggan','nama_salesman','no_barang','deskripsi_barang','category_produk','tgl_estimasi','no_pengiriman','tgl_pengiriman'];
 
@@ -75,6 +74,7 @@ export function syncSales(pool) {
       } finally {
         client.release();
       }
+      await autoCutoff(pool).catch(e => console.error('survey auto cutoff:', e.message));
       return rows.length;
     } catch (e) {
       await pool.query('INSERT INTO kepuasan_sales_sync(id,error,error_at) VALUES (1,$1,now()) ON CONFLICT(id) DO UPDATE SET error=$1,error_at=now()', [e.message]).catch(() => {});
@@ -96,7 +96,7 @@ export async function loadSales(pool) {
   return rows;
 }
 
-export async function closePeriod(pool, period, userId) {
+export async function closePeriod(pool, period, userId, range) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -104,11 +104,11 @@ export async function closePeriod(pool, period, userId) {
     const { rows: pending } = await client.query(
       'SELECT o.no_so,' + SHIPMENT + ' AS shipment,count(*)::int AS n FROM kepuasan_sales_orders o ' +
       'LEFT JOIN kepuasan_cutoff_items ci ON ci.no_so=o.no_so AND ci.shipment=' + SHIPMENT + ' ' +
-      'WHERE ' + SHIPPED + ' AND ci.no_so IS NULL GROUP BY o.no_so,' + SHIPMENT);
+      'WHERE ' + SHIPPED + (range ? ' AND o.tgl_pengiriman BETWEEN $1 AND $2' : '') + ' AND ci.no_so IS NULL GROUP BY o.no_so,' + SHIPMENT, range ? [range.from, range.to] : []);
     if (!pending.length) { await client.query('ROLLBACK'); return null; }
     const soCount = new Set(pending.map(r => r.no_so)).size;
     const rowCount = pending.reduce((sum, r) => sum + r.n, 0);
-    const { rows: [cut] } = await client.query('INSERT INTO kepuasan_cutoffs(period,cutoff_by,so_count,row_count) VALUES ($1,$2,$3,$4) RETURNING id,cutoff_at', [period, userId, soCount, rowCount]);
+    const { rows: [cut] } = await client.query('INSERT INTO kepuasan_cutoffs(period,cutoff_by,so_count,row_count,cutoff_at) VALUES ($1,$2,$3,$4,COALESCE($5::timestamptz,now())) RETURNING id,cutoff_at', [period, userId, soCount, rowCount, range ? range.to + ' 23:59:59+07' : null]);
     for (let i = 0; i < pending.length; i += INSERT_CHUNK) {
       const chunk = pending.slice(i, i + INSERT_CHUNK);
       await client.query('INSERT INTO kepuasan_cutoff_items(no_so,shipment,cutoff_id) SELECT *,$3::int FROM unnest($1::text[],$2::text[])', [chunk.map(r => r.no_so), chunk.map(r => r.shipment), cut.id]);
@@ -123,20 +123,21 @@ export async function closePeriod(pool, period, userId) {
   }
 }
 
+// Tutup otomatis triwulan yang sudah lewat, berdasarkan tanggal DO (tgl_pengiriman) tiap pengiriman.
+export async function autoCutoff(pool) {
+  const now = new Date(), startYear = Number((process.env.SURVEY_SO_FROM || DEFAULT_FROM).slice(0, 4)) || 2026;
+  const today = iso(now);
+  for (let y = startYear; y <= now.getFullYear(); y += 1) {
+    for (let q = 1; q <= 4; q += 1) {
+      const from = y + '-' + String((q - 1) * 3 + 1).padStart(2, '0') + '-01';
+      const to = iso(new Date(Date.UTC(y, q * 3, 0)));
+      if (to >= today) continue;
+      await closePeriod(pool, y + ' T' + q, null, { from, to });
+    }
+  }
+}
+
 export async function salesSyncInfo(pool) {
   const { rows: [row] } = await pool.query('SELECT synced_at,row_count,error,error_at FROM kepuasan_sales_sync WHERE id=1');
   return { syncedAt: row?.synced_at ?? null, rows: row?.row_count ?? 0, error: row?.error ?? null, errorAt: row?.error_at ?? null, running: !!running };
-}
-
-export function startSalesSync(pool) {
-  const check = async () => {
-    try {
-      const { syncedAt } = await salesSyncInfo(pool);
-      if (!syncedAt || Date.now() - new Date(syncedAt).getTime() >= STALE_MS) await syncSales(pool);
-    } catch (e) {
-      console.error('survey sales sync:', e.message);
-    }
-  };
-  check();
-  setInterval(check, 30 * 60 * 1000).unref();
 }

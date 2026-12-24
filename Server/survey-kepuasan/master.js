@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { legacyQuestions, cleanQuestions, validateAnswers, withQuestions, FACTORS } from './questions.js';
 import { surveyAccess } from './access.js';
-import { loadSales, syncSales, salesSyncInfo, startSalesSync, closePeriod } from './salesSource.js';
+import { loadSales, syncSales, salesSyncInfo, closePeriod } from './salesSource.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const factors = FACTORS;
@@ -30,7 +30,6 @@ function grouped(rows) {
 const cleanItems=l=>[...new Set((Array.isArray(l)?l:[]).map(v=>String(v).trim()).filter(v=>v&&v.length<=20))].slice(0,30);
 export function surveyRoutes(pool) {
   const r=Router();
-  startSalesSync(pool);
   r.use((req,res,next)=>{res.set('Cache-Control','private, no-store');next()});
   const fields='f.id,f.so,f.customer_no,f.period,f.customer,f.items,f.version,f.sales,t.aspects,t.questions';
   const tables=' FROM kepuasan_forms f JOIN kepuasan_templates t ON t.version=f.version ';
