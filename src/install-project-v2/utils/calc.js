@@ -253,7 +253,7 @@ export function curve(p, D, opt = {}) {
 
 export function curveSeries(c) {
   const s = [{ name: c.rev ? 'Rencana (baseline)' : 'Rencana', hex: '#2a78d6', points: c.plan }];
-  if (c.rev) s.push({ name: 'Rencana revisi', hex: '#1baf7a', points: c.rev, dash: true });
+  if (c.rev) s.push({ name: 'Rencana revisi', hex: '#7c4dbd', points: c.rev, dash: true });
   s.push({ name: 'Aktual', hex: '#eb6834', points: c.act, bold: true });
   return s;
 }

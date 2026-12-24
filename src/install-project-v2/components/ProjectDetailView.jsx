@@ -258,12 +258,14 @@ export default function ProjectDetailView({
   const curDay = useMemo(() => {
     if (!project) return null;
     if (days[date]) return days[date];
-    const prevKey = Object.keys(days).filter((k) => k < date && (days[k]?.teams || []).some((t) => (t.members || []).length > 0)).sort().pop();
+    const prevKey = Object.keys(days).filter((k) => k < date).sort().pop();
     const prev = prevKey ? days[prevKey] : null;
+    const prevFinished = new Set(Object.entries(prev?.mpStatus || {}).filter(([, status]) => status === 'finished').map(([mid]) => mid));
     const prevCumMap = cumByLine(days, addDays(date, -1));
     let teams = prev
       ? clone(prev.teams).map((t) => ({
           ...t,
+          members: (t.members || []).filter((mid) => !prevFinished.has(mid)),
           lines: (t.lines || []).filter(
             (id) => (project.lines || []).some((l) => l.id === id) && (prevCumMap[id] || 0) < 0.999
           )
@@ -282,6 +284,7 @@ export default function ProjectDetailView({
       jp: {},
       lv: prev ? clone(prev.lv || {}) : {},
       hse: prev ? clone(prev.hse || {}) : {},
+      mpStatus: prev ? Object.fromEntries(Object.entries(prev.mpStatus || {}).filter(([, status]) => status === 'finished')) : {},
       costs: [],
       cuaca: '',
       catatan: '',

@@ -58,6 +58,8 @@ import RiwayatAktivitas from './marketing/pages/activities/RiwayatAktivitas';
 import Laporan from './marketing/pages/reports/Laporan';
 import Settings from './marketing/pages/Settings';
 import Portal from './pages/Portal';
+import SurveyKepuasan, { SurveyGuard } from './survey-kepuasan/SurveyKepuasan';
+import { PublicSurvey } from './survey-kepuasan/form';
 import ListInstallPage from './install-project/ListInstallPage';
 import InstallProjectV2Page from './install-project-v2/InstallProjectV2Page';
 import ShowInstallPage from './install-project/components/ShowInstallPage';
@@ -94,6 +96,7 @@ function App() {
         <PageTrackingListener />
         <Routes>
           <Route path="/" element={<Login />} />
+          <Route path="/survei-pelanggan" element={<PublicSurvey />} />
           
           <Route path="/portal" element={<ProtectedRoute />}>
             <Route index element={<Portal />} />
@@ -144,6 +147,12 @@ function App() {
               <Route path="history-log" element={<HistorynLogPage />} />
               <Route path="users" element={<UserManagement />} />
               <Route path="survey-question" element={<SurveyQuestionPage />} />
+            </Route>
+          </Route>
+
+          <Route path="/survey-kepuasan" element={<ProtectedRoute />}>
+            <Route element={<SurveyGuard />}>
+              <Route index element={<SurveyKepuasan />} />
             </Route>
           </Route>
 

@@ -1,0 +1,162 @@
+import { Router } from 'express';
+import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { legacyQuestions, cleanQuestions, validateAnswers, withQuestions, FACTORS } from './questions.js';
+import { surveyAccess } from './access.js';
+import { loadSales, syncSales, salesSyncInfo, startSalesSync, closePeriod } from './salesSource.js';
+
+const hash = value => createHash('sha256').update(value).digest('hex');
+const factors = FACTORS;
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+function shortToken(length = 10) {
+  let out = '';
+  while (out.length < length) for (const b of randomBytes(32)) if (b < 248 && out.length < length) out += ALPHABET[b % 62];
+  return out;
+}
+const norm = name => String(name||'').toLowerCase().replace(/\s+/g,' ').trim();
+function grouped(rows) {
+  const groups = new Map();
+  for (const row of rows.filter(row => row.period)) {
+    const customerNo = row.no_pelanggan || row.nama_pelanggan;
+    const key = customerNo + '/' + row.period;
+    if (!groups.has(key)) groups.set(key,{ customerNo, period:row.period, customer:row.nama_pelanggan, sos:[], sales:[], items:[] });
+    const group = groups.get(key);
+    if (!group.sos.includes(row.no_so)) group.sos.push(row.no_so);
+    if (!group.sales.includes(row.nama_salesman)) group.sales.push(row.nama_salesman);
+    const type = row.category_produk || 'Lainnya';
+    if (!group.items.includes(type)) group.items.push(type);
+  }
+  return [...groups.values()];
+}
+const cleanItems=l=>[...new Set((Array.isArray(l)?l:[]).map(v=>String(v).trim()).filter(v=>v&&v.length<=20))].slice(0,30);
+export function surveyRoutes(pool) {
+  const r=Router();
+  startSalesSync(pool);
+  r.use((req,res,next)=>{res.set('Cache-Control','private, no-store');next()});
+  const fields='f.id,f.so,f.customer_no,f.period,f.customer,f.items,f.version,f.sales,t.aspects,t.questions';
+  const tables=' FROM kepuasan_forms f JOIN kepuasan_templates t ON t.version=f.version ';
+  r.post('/public',async(req,res)=>{
+    const {token,answers}=req.body;
+    if(typeof token!=='string'|| !/^([a-f0-9]{64}|[A-Za-z0-9]{10})$/.test(token)) return res.sendStatus(404);
+    const digest=hash(token);
+    const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE token_hash=$1 AND expires_at>now() AND answers IS NULL',[digest]);
+    if(!f) return res.status(410).json({error:'Tautan sudah digunakan, diganti, atau kedaluwarsa.'});
+    const form=withQuestions(f);
+    if(answers===undefined) return res.json({period:f.period,customer:f.customer,sales:f.sales,items:f.items,version:f.version,questions:form.questions});
+    const clean=validateAnswers(form.questions,f.items,answers);
+    if(!clean) return res.status(400).json({error:'Periksa kembali kelengkapan jawaban.'});
+    const result=await pool.query("UPDATE kepuasan_forms SET answers=$1,source='Publik',submitted_at=now(),token_hash=NULL,token=NULL WHERE token_hash=$2 AND expires_at>now() AND answers IS NULL",[clean,digest]);
+    return res.sendStatus(result.rowCount?200:410);
+  });
+  r.use(async(req,res,next)=>{
+    if(!req.user?.id) return res.sendStatus(401);
+    let access;
+    try{access=await surveyAccess(pool,req.user.id)}catch(e){console.error('survey access:',e.message);return res.status(500).json({error:'Hak akses belum dapat diperiksa. Pastikan migrasi 061 sudah dijalankan.'})}
+    if(!access||!access.can.view) return res.status(403).json({error:'Akun ini tidak memiliki akses Survey Kepuasan.'});
+    req.surveyUser={name:access.name};
+    req.survey=access;
+    req.surveyAdmin=access.can.viewAll;
+    next();
+  });
+  const need=flag=>(req,res,next)=>req.survey.can[flag]?next():res.status(403).json({error:'Anda tidak memiliki hak akses untuk tindakan ini.'});
+  // Nama sales milik pengguna (pemetaan manual atau kecocokan nama akun)
+  async function myNames(req){
+    const names=new Set((await pool.query('SELECT sales FROM kepuasan_demo_owners WHERE user_id=$1',[req.user.id])).rows.map(x=>x.sales));
+    const me=norm(req.surveyUser.name);
+    for(const row of await loadSales(pool))if(norm(row.nama_salesman)===me)names.add(row.nama_salesman);
+    return names;
+  }
+  const canTouchForm=async(req,f)=>{
+    if(!f)return false;
+    if(req.survey.createAll)return true;
+    const mine=await myNames(req);
+    return String(f.sales||'').split(', ').some(n=>mine.has(n));
+  };
+  const sourceError=res=>res.status(502).json({error:'Data SO belum dapat dimuat dari database. Pastikan migrasi 055 sudah dijalankan, lalu coba lagi.'});
+  r.get('/master',async(req,res)=>{
+    let master;
+    try{master=await loadSales(pool)}catch(e){console.error('survey sales source:',e.message);return sourceError(res)}
+    const owners={};
+    for(const assignment of (await pool.query('SELECT sales,user_id FROM kepuasan_demo_owners')).rows)owners[assignment.sales]=String(assignment.user_id);
+    const accounts=(await pool.query("SELECT u.id,u.name FROM users u JOIN divisis d ON d.id=u.divisi_id WHERE d.kode_divisi='SLS' ORDER BY u.name")).rows;
+    const salesNames=[...new Set(master.map(x=>x.nama_salesman).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    const autoOwners={};
+    for(const name of salesNames){const match=accounts.find(a=>norm(a.name)===norm(name));if(match)autoOwners[name]=String(match.id)}
+    const ownerOf=name=>owners[name]??autoOwners[name];
+    const admin=req.surveyAdmin;
+    const summary=grouped(admin?master:master.filter(x=>ownerOf(x.nama_salesman)===String(req.user.id)));
+    const forms=(await pool.query('SELECT '+fields+',f.answers,f.source,f.submitted_at,f.expires_at'+tables+'ORDER BY so,period')).rows.map(withQuestions);
+    for(const row of summary){
+      const f=forms.find(f=>f.customer_no===row.customerNo&&f.period===row.period);
+      row.status=f?.answers?'Sudah diisi':f?'Menunggu jawaban':'Belum dibuat';
+    }
+    const ownForms=admin?forms:forms.filter(f=>summary.some(row=>row.customerNo===f.customer_no&&row.period===f.period));
+    const templates=admin?(await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC')).rows.map(withQuestions):[];
+    res.json({admin,can:req.survey.can,activeQuestions:(withQuestions((await pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC LIMIT 1')).rows[0])||{}).questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{master,templates,factors,accounts,owners,autoOwners,salesNames,sync:await salesSyncInfo(pool),cutoffs:(await pool.query('SELECT c.id,c.period,c.cutoff_at,c.so_count,c.row_count,u.name AS by FROM kepuasan_cutoffs c LEFT JOIN users u ON u.id=c.cutoff_by ORDER BY c.cutoff_at DESC,c.id DESC')).rows})});
+  });
+  r.post('/owners',need('edit'),async(req,res)=>{
+    let names;
+    try{names=new Set((await loadSales(pool)).map(x=>x.nama_salesman))}catch(e){return sourceError(res)}
+    if(!names.has(req.body.sales))return res.sendStatus(400);
+    if(!req.body.id){await pool.query('DELETE FROM kepuasan_demo_owners WHERE sales=$1',[req.body.sales]);return res.sendStatus(200)}
+    const result=await pool.query("INSERT INTO kepuasan_demo_owners(sales,user_id) SELECT $1,u.id FROM users u JOIN divisis d ON d.id=u.divisi_id WHERE u.id=$2 AND d.kode_divisi='SLS' ON CONFLICT(sales) DO UPDATE SET user_id=excluded.user_id",[req.body.sales,req.body.id]);
+    res.sendStatus(result.rowCount?200:400);
+  });
+  r.post('/sales/sync',need('edit'),async(req,res)=>{
+    try{res.json({rows:await syncSales(pool)})}catch(e){console.error('survey sales sync:',e.message);res.status(502).json({error:'Sinkronisasi dari Akurasi gagal: '+e.message})}
+  });
+  r.post('/cutoff',need('edit'),async(req,res)=>{
+    const period=req.body.period;
+    if(typeof period!=='string'||!/^\d{4} T[1-4]$/.test(period))return res.sendStatus(400);
+    const now=new Date(),current=now.getFullYear()*10+Math.ceil((now.getMonth()+1)/3),[y,q]=period.split(' T').map(Number);
+    if(y*10+q>current)return res.status(400).json({error:'Triwulan yang belum berjalan tidak dapat ditutup.'});
+    let result;
+    try{result=await closePeriod(pool,period,req.user.id)}catch(e){console.error('survey cutoff:',e.message);return res.status(500).json({error:'Tutup periode gagal. Pastikan migrasi 057 sudah dijalankan.'})}
+    if(!result)return res.status(409).json({error:'Belum ada pengiriman baru yang perlu ditutup.'});
+    res.json(result);
+  });
+  r.post('/templates',need('edit'),async(req,res)=>{
+    const questions=cleanQuestions(req.body.questions);
+    if(!questions)return res.status(400).json({error:'Pertanyaan belum valid. Periksa judul, skala, dan pilihan.'});
+    const aspects=questions.filter(q=>q.type==='scale'&&q.csi&&!q.perItem).map(q=>q.title);
+    const {rows:[v]}=await pool.query('INSERT INTO kepuasan_templates(aspects,questions,version) VALUES ($1,$2,nextval(pg_get_serial_sequence(\'kepuasan_templates\',\'version\'))+1) RETURNING version',[JSON.stringify(aspects),JSON.stringify(questions)]);
+    res.json(v);
+  });
+  r.post('/forms',need('create'),async(req,res)=>{
+    let sales;
+    try{sales=await loadSales(pool)}catch(e){console.error('survey sales source:',e.message);return sourceError(res)}
+    const f=grouped(sales).find(x=>x.customerNo===req.body.customerNo&&x.period===req.body.period);
+    if(!f)return res.sendStatus(404);
+    if(!(await canTouchForm(req,{sales:f.sales.join(', ')})))return res.status(403).json({error:'Customer ini bukan milik Anda.'});
+    await pool.query('INSERT INTO kepuasan_forms(id,so,customer_no,period,customer,sales,items,version) SELECT $1,$2,$3,$4,$5,$6,$7,max(version) FROM kepuasan_templates ON CONFLICT(customer_no,period) DO NOTHING',[randomUUID(),f.sos.join(', '),f.customerNo,f.period,f.customer,f.sales.join(', '),JSON.stringify(Array.isArray(req.body.items)&&req.body.items.length?cleanItems(req.body.items):f.items)]);
+    const {rows:[g]}=await pool.query('SELECT id FROM kepuasan_forms WHERE customer_no=$1 AND period=$2',[f.customerNo,f.period]);
+    res.json({ok:true,id:g?.id});
+  });
+  r.post('/forms/:id/items',need('create'),async(req,res)=>{
+    {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!g)return res.sendStatus(404);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
+    const items=cleanItems(req.body.items);
+    if(!items.length)return res.status(400).json({error:'Minimal satu produk.'});
+    const result=await pool.query('UPDATE kepuasan_forms SET items=$1 WHERE id=$2 AND answers IS NULL',[JSON.stringify(items),req.params.id]);
+    res.sendStatus(result.rowCount?200:409);
+  });
+  r.post('/forms/:id/link',need('create'),async(req,res)=>{
+    {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
+    const token=shortToken();
+    const result=await pool.query("UPDATE kepuasan_forms SET token_hash=$1,token=$3,expires_at=now()+interval '30 days' WHERE id=$2 AND answers IS NULL",[hash(token),req.params.id,token]);
+    if(!result.rowCount)return res.sendStatus(409);
+    res.json({token});
+  });
+  r.post('/forms/:id/token',need('create'),async(req,res)=>{
+    {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
+    const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_forms WHERE id=$1 AND answers IS NULL AND token IS NOT NULL AND expires_at>now()',[req.params.id]);
+    res.json({token:f?.token||null});
+  });
+  r.post('/forms/:id/manual',need('create'),async(req,res)=>{
+    const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);
+    const form=withQuestions(f),clean=f&&validateAnswers(form.questions,f.items,req.body.answers);
+    if(!clean)return res.sendStatus(400);
+    if(!(await canTouchForm(req,f)))return res.sendStatus(403);
+    const result=await pool.query("UPDATE kepuasan_forms SET answers=$1,source='Manual',submitted_at=now(),token_hash=NULL,token=NULL WHERE id=$2 AND answers IS NULL",[clean,f.id]);
+    res.sendStatus(result.rowCount?200:409);
+  });
+  return r;
+}

@@ -228,7 +228,7 @@ function buildPdf(model){
     const per=land?6:4,bw=(W-(per-1)*6)/per;
     for(let i=0;i<b.items.length;i+=per){const row=b.items.slice(i,i+per);const h=46;need(h+6);
      row.forEach((it,k)=>{const x=M+k*(bw+6);rect(x,y,bw,h,ZEB);box(x,y,bw,h,LINE,.6);text(x+7,y+11,toWin(it.l),7.2,false,MUTED);
-      const v=toWin(it.v);let fs=13.5;while(fs>8&&tw(v,fs,true)>bw-12)fs-=.5;text(x+7,y+28,v,fs,true,it.tone==='bad'?hexRgb('b42318'):it.tone==='ok'?hexRgb('1d7a3a'):INK);
+      const v=toWin(it.v);let fs=13.5;while(fs>8&&tw(v,fs,true)>bw-12)fs-=.5;text(x+7,y+28,v,fs,true,it.tone==='bad'?hexRgb('b42318'):it.tone==='ok'?hexRgb('164a6e'):INK);
       if(it.s)text(x+7,y+40,toWin(it.s).slice(0,60),6.8,false,MUTED)});y+=h+6}
     y+=6;
    }
