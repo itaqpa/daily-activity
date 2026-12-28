@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { FileText, FileSpreadsheet, Funnel, LayoutDashboard, Database, Files, ClipboardList, ChartColumn, ArrowRight, CalendarDays, ShieldCheck, ClipboardPen, CircleCheck, Send, Grip, Power, Users, BarChart3, Plus, Trash2, ChevronUp, ChevronDown, Pencil, Info, Download, Copy, X, RefreshCw, Check, ArrowLeft, Sun, Moon, Sparkles, Search, FilePlus, Target, ThumbsUp, Star, TriangleAlert, Package, Layers, MessageCircle, Trophy, Medal, Clock, CircleX, SquarePen, Printer } from 'lucide-react';
+import { FileText, FileSpreadsheet, Funnel, LayoutDashboard, Database, Files, ClipboardList, ChartColumn, ArrowRight, CalendarDays, ShieldCheck, ClipboardPen, CircleCheck, Send, Grip, Power, Users, BarChart3, Plus, Trash2, ChevronUp, ChevronDown, Pencil, Info, Download, Copy, X, RefreshCw, Check, ArrowLeft, Sun, Moon, Sparkles, Search, FilePlus, Target, ThumbsUp, Star, TriangleAlert, Package, Layers, MessageCircle, Trophy, Medal, Clock, CircleX, SquarePen, Printer, Headphones, Heart, Lightbulb } from 'lucide-react';
 import { AnswerForm, request } from './form';
 import ForbiddenAccess from '../components/layouts/commons/ForbiddenAccess';
 import { Outlet } from 'react-router-dom';
@@ -21,7 +21,7 @@ function Countdown({f}){
   return <small className={'sk-cd '+(d<=7?'bad':d<=14?'warn':'ok')}>{d<=0?'Tautan kedaluwarsa':'Sisa '+d+' hari'}</small>;
 }
 const columns={no_so:'No. SO',tgl_so:'Tanggal SO',no_pelanggan:'No. pelanggan',nama_pelanggan:'Pelanggan',nama_salesman:'Sales',no_barang:'No. barang',deskripsi_barang:'Barang',category_produk:'Kategori',tgl_estimasi:'Estimasi kirim',no_pengiriman:'No. pengiriman',tgl_pengiriman:'Tanggal kirim',no_invoice:'No. invoice',tgl_invoice:'Tanggal invoice'};
-const pages=[['Dashboard',LayoutDashboard],['Data master',Database],['Form survei',Files],['Master pertanyaan',ClipboardList],['Laporan',ChartColumn]];
+const pages=[['Dashboard',LayoutDashboard],['Form survei',Files],['Master pertanyaan',ClipboardList],['Laporan',ChartColumn],['Data master',Database]];
 function FilterPop({label,on,chip,value,icon,shortLabel,children}){
   const [pop,setPop]=useState(null);
   const open=e=>{const r=e.currentTarget.getBoundingClientRect();setPop(p=>p?null:{x:Math.max(8,Math.min(r.left,window.innerWidth-300)),y:r.bottom+6})};
@@ -99,6 +99,9 @@ function Spark({values,label}){
   const v=values.filter(x=>x!=null);if(v.length<2)return <span/>;
   const lo=Math.min(...v),span=Math.max(...v)-lo,pts=v.map((x,i)=>[4+i/(v.length-1)*76,span?27-(x-lo)/span*22:16]);
   return <svg className="sk-spark" viewBox="0 0 84 32" role="img" aria-label={label}><polyline points={pts.join(' ')} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>{pts.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="2.5" fill="currentColor"/>)}</svg>;
+}
+function ReportCardHead({icon:Icon,title,onClick}){
+  return <div className="sk-dash-report-head"><h2><Icon size={20}/>{title}</h2><button type="button" onClick={onClick}>Lihat Detail <ArrowRight size={13}/></button></div>;
 }
 const quarterOf=d=>d.slice(0,4)+' T'+Math.ceil(Number(d.slice(5,7))/3);
 const periodLabel=p=>p.replace(/(.*) T(.*)/,'Triwulan $2 · $1');
@@ -247,7 +250,7 @@ export default function SurveyKepuasan(){
           {page==='Form survei'&&!view&&<span className="sk-headic"><Files size={22}/></span>}
           {page==='Laporan'&&<span className="sk-headic"><ChartColumn size={22}/></span>}
           <div>
-            <h1>{page==='Dashboard'?'Overview Survey Kepuasan':page==='Laporan'?'Laporan Survey Kepuasan':page}</h1>
+            <h1>{page==='Dashboard'?'Survey Kepuasan Pelanggan':page==='Laporan'?'Laporan Survey Kepuasan':page}</h1>
             {page!=='Dashboard'&&page!=='Laporan'&&page!=='Form survei'&&<p>{descriptions[page]}</p>}
           </div>
         </div>
@@ -266,6 +269,7 @@ export default function SurveyKepuasan(){
     const known = v => v!=null&&v!==''&&Number.isFinite(Number(v));
     const csi = known(summary['CSI (%)']) ? summary['CSI (%)']+'%' : '—';
     const nps = known(summary['NPS']) ? summary['NPS'] : '—';
+    const avgSat = known(summary['Kepuasan total (skala 5)']) ? Number(summary['Kepuasan total (skala 5)']) : null;
     const answered = forms.filter(f=>f.answers);
     const satisf=answered.reduce((a,f)=>{const s=npsValue(f);if(s!=null){if(s>=9)a[0]++;else if(s>=7)a[1]++;else if(s>=5)a[2]++;else a[3]++}return a},[0,0,0,0]);
     const slices = [['Sangat Puas',satisf[0],dark?'#818cf8':'#4f46e5'],['Puas',satisf[1],dark?'#6366f1':'#6366f1'],['Cukup Puas',satisf[2],dark?'#475569':'#94a3b8'],['Tidak Puas',satisf[3],dark?'#f87171':'#dc2626']];
@@ -274,49 +278,38 @@ export default function SurveyKepuasan(){
     const waiting = forms.filter(f=>!f.answers&&f.expires_at&&new Date(f.expires_at)>new Date()).length;
     const unanswered = formsSent-done, noLink = unanswered-waiting;
     const share = (v,t) => t?Math.round(v/t*100):0;
-    const customers = new Set(records.map(x=>x.customerNo)).size;
-    const statusData = [
-      ['Form dibuat',formsSent,records.length],
-      ['Sudah menjawab',done,formsSent],
-      ['Menunggu jawaban',waiting,formsSent],
-      ['Perlu tautan baru',noLink,formsSent,'warn'],
-    ];
     const csiNum = csi!=='—'?parseFloat(csi):null;
     const npsNum = nps!=='—'?parseFloat(nps):null;
-    const insightLevel = csiNum!=null?(csiNum>=80?'sangat tinggi':csiNum>=60?'tinggi':csiNum>=40?'cukup':'rendah'):'belum tersedia';
+    const topProducts=[...(rep.prod||[])].sort((a,b)=>b.v-a.v).slice(0,5);
+    const topAspects=[...(rep.asp||[])].sort((a,b)=>b.v-a.v).slice(0,7);
+    const scoreDist=rep.dist||[],scoreMax=Math.max(...scoreDist,1);
+    const npsGroups=answered.reduce((g,f)=>{const score=npsValue(f);if(score!=null){if(score>=9)g[0]++;else if(score>=7)g[1]++;else g[2]++}return g},[0,0,0]);
     return <>
     {/* ── KPI row: 5 cards full width ── */}
-    <div className="sk-kpi-grid">
-      {[[Users,'Total Customer',customers,records.length.toLocaleString('id-ID')+' target form','#818cf8'],
-        [Send,'Form Dibuat',formsSent,share(formsSent,records.length)+'% dari target','#6366f1'],
-        [CircleCheck,'Sudah Menjawab',done,'dari '+formsSent.toLocaleString('id-ID')+' form','#22c55e'],
-        [BarChart3,'Tingkat Respons',share(done,formsSent)+'%','jawaban per form','#f59e0b'],
-        [ClipboardPen,'Belum Menjawab',unanswered,'perlu ditindaklanjuti','#a78bfa'],
-      ].map(([Icon,label,value,note,accent])=><section className="sk-kpi" key={label}>
+    <div className="sk-kpi-grid sk-kpi-grid-ref">
+      {[[Users,'Total Responden',done,records.length.toLocaleString('id-ID')+' target form','#6366f1'],
+        [Star,'Rata-rata Kepuasan',avgSat==null?'â€”':avgSat.toFixed(2),'/ 5','#22c55e'],
+        [ThumbsUp,'Tingkat Kepuasan',avgSat==null?'â€”':Math.round(avgSat/5*100)+'%','berdasarkan skor rata-rata','#f59e0b'],
+        [BarChart3,'NPS',nps==='â€”'?'â€”':(nps>=0?'+':'')+nps,'Indeks rekomendasi','#3b82f6'],
+        [CircleCheck,'Cakupan Survey',share(done,records.length)+'%',done.toLocaleString('id-ID')+' / '+records.length.toLocaleString('id-ID')+' target','#10b981'],
+      ].map(([Icon,label,value,note,accent],index)=><section className={'sk-kpi sk-kpi-tone-'+index} key={label}>
           <div className="sk-kpi-head"><div className="sk-kpi-ic" style={{'--kpi-accent':accent}}><Icon size={14}/></div><span>{label}</span></div>
           <div className="sk-kpi-val"><strong>{typeof value==='number'?value.toLocaleString('id-ID'):value}</strong><small>{note}</small></div>
+          <span className={'sk-kpi-art sk-kpi-art-'+index} aria-hidden="true">
+            {index===0?<><b>↑</b> +12%</>:index===1||index===3?<><i/><i/><i/></>:index===2?<svg viewBox="0 0 44 28"><path d="M2 23 12 17 19 19 29 10 35 12 42 4"/><path d="m35 4 7 0 0 7"/></svg>:null}
+          </span>
         </section>)}
     </div>
 
-    {/* ── Row 2: Tren Respons + Status Data + Cakupan ── */}
+    {/* ── Ringkasan visual: tren, cakupan SO, dan insight ── */}
     <div className="sk-dash-row2b">
       <section className="sk-panel sk-trend-card">
         <div className="sk-title"><h2>Tren Respons Survey</h2></div>
         <TrendChart forms={forms}/>
       </section>
-      <section className="sk-panel sk-status-data">
-        <div className="sk-title"><h2>Status Form</h2></div>
-        <div className="sk-sd-bars">{statusData.map(([label,val,total,tone])=>
-          <div className="sk-sd-row" key={label}>
-            <div className="sk-sd-head"><span className="sk-sd-label">{label}</span><span className="sk-sd-info">{val.toLocaleString('id-ID')} / {total.toLocaleString('id-ID')}</span></div>
-            <div className="sk-sd-track"><div className={'sk-sd-fill '+(tone||'')} style={{width:val?Math.max(share(val,total),1)+'%':0}}/></div>
-            <span className="sk-sd-pct">{share(val,total)}%</span>
-          </div>
-        )}</div>
-      </section>
       {admin&&cov&&(()=>{const n=v=>v.toLocaleString('id-ID'),now=new Date(),current=now.getFullYear()+' T'+Math.ceil((now.getMonth()+1)/3);
         const stale=cov.periods.some(x=>x.masuk==null),covPeriods=cov.periods.filter(x=>!stale&&/^\d{4} T\d$/.test(x.period)&&(x.period<=current||pv)).slice(0,4),noEst=cov.periods.find(x=>x.period==='Tanpa estimasi');
-        return <section className="sk-panel sk-cov-card">
+        return <section className="sk-panel sk-cov-card sk-dash-coverage">
           <div className="sk-title"><h2>Cakupan Data SO per Periode</h2></div>
           <div className="sk-cov-legend-top"><span><i className="ok"/>Sesuai</span><span><i className="warn"/>Belum sesuai</span></div>
           <div className="sk-cov-hbars">{covPeriods.map(x=>{const name=x.period.replace(/(\d+) T(\d)/,'Triwulan $2 $1');
@@ -332,34 +325,51 @@ export default function SurveyKepuasan(){
             </div>})}{!covPeriods.length&&<p className="sk-empty-sm">{stale?'Server belum diperbarui. Restart server backend, lalu muat ulang halaman.':'Belum ada data periode.'}</p>}</div>
           {noEst&&<button type="button" className="sk-cov-noest" onClick={()=>openCov('SO tanpa tanggal kirim dan estimasi','belum',noEst.period)}>{n(noEst.so)} SO belum punya tanggal kirim maupun estimasi</button>}
         </section>})()}
+      <section className="sk-panel sk-insight-card sk-insight-overview">
+        <div className="sk-insight-heading"><span className="sk-insight-bulb"><Sparkles size={16}/></span><h2>Insight Keseluruhan</h2></div>
+        <ul className="sk-insight-points">
+          <li><CircleCheck size={14}/><span>{csiNum!=null?<><b>{csi}</b> pelanggan merasa puas hingga sangat puas terhadap produk AQPA Indonesia.</>:'Belum ada cukup jawaban untuk menghitung kepuasan pelanggan.'}</span></li>
+          <li><CircleCheck size={14}/><span>{npsNum!=null?<>NPS sebesar <b>{nps>=0?'+':''}{nps}</b> menunjukkan loyalitas pelanggan {npsNum>=50?'sangat baik':npsNum>=0?'baik':'perlu ditingkatkan'}.</>:'NPS akan tampil setelah ada jawaban survei.'}</span></li>
+          <li><CircleCheck size={14}/><span>{rep.asp?.length?<>Kepuasan tertinggi pada <b>{[...rep.asp].sort((a,b)=>b.v-a.v)[0].name}</b> ({[...rep.asp].sort((a,b)=>b.v-a.v)[0].v.toFixed(2)}).</>:'Aspek tertinggi tampil setelah data penilaian tersedia.'}</span></li>
+        </ul>
+        <div className="sk-insight-art" aria-hidden="true"><i/><i/><i/><i/><i/><ArrowRight size={18}/></div>
+      </section>
     </div>
 
-    {/* ── Row 3: Insight + Distribusi ── */}
-    <div className="sk-dash-row3">
-      <section className="sk-panel sk-insight-card">
-        <div className="sk-insight-badge"><Sparkles size={14}/> Insight</div>
-        <p className="sk-insight-text">
-          {csiNum!=null?<>Nilai CSI sebesar <b className="sk-hl">{csi}</b> menunjukkan tingkat kepuasan pelanggan {insightLevel}{npsNum!=null&&<>, dan NPS sebesar <b className="sk-hl">{nps>=0?'+':''}{nps}</b> menandakan loyalitas pelanggan yang {npsNum>=50?'sangat kuat':npsNum>=0?'positif':'perlu perhatian'}</>}.</>
-          :'Belum ada data jawaban yang cukup untuk menghasilkan insight.'}
-        </p>
-        {done>0&&<p className="sk-insight-note">Berdasarkan {done.toLocaleString('id-ID')} jawaban dari {formsSent.toLocaleString('id-ID')} form.{done<30&&' Jumlahnya masih sedikit, jadi belum mewakili seluruh pelanggan.'}</p>}
+    {/* ── Empat kartu laporan ── */}
+    <div className="sk-dash-reports">
+      <section className="sk-panel sk-dash-report-card sk-product-report">
+        <ReportCardHead icon={Package} title="Report Product" onClick={()=>go('Laporan')}/>
+        <p className="sk-dash-report-sub">Kepuasan terhadap produk (EJM, EJF, SWG, dll).</p>
+        <div className="sk-product-summary">
+          <div className="sk-score-ring" style={{'--score':avgSat==null?0:Math.min(100,avgSat/5*100)}}><div><b>{avgSat==null?'—':avgSat.toFixed(2)}</b><small>/ 5</small></div></div>
+          <div className="sk-score-legend">{[['Sangat Puas',satisf[0],'#5556ec'],['Puas',satisf[1],'#51a4f5'],['Cukup Puas',satisf[2],'#ffc13d'],['Tidak Puas',satisf[3],'#ef4444']].map(([label,count,color])=><div key={label}><i style={{background:color}}/><span>{label}</span><b>{share(count,satisf.reduce((a,b)=>a+b,0))}%</b></div>)}</div>
+        </div>
+        <div className="sk-report-mini-title">Top Produk</div>
+        <div className="sk-report-rank-list">{topProducts.map(x=><div className="sk-report-rank" key={x.name}><span title={x.name}>{x.name}</span><i><b style={{width:Math.max(4,x.v/5*100)+'%'}}/></i><strong>{x.v.toFixed(2)}</strong></div>)}{!topProducts.length&&<small className="sk-empty-sm">Belum ada nilai produk.</small>}</div>
       </section>
 
-      <section className="sk-panel sk-donut-card">
-        <div className="sk-title"><h2>Distribusi Kepuasan</h2><button onClick={()=>go('Laporan')} className="sk-arrow-btn">↗</button></div>
-        <div className="sk-donut-wrap">
-          {(()=>{const satisfTotal=satisf.reduce((a,b)=>a+b,0);return <><svg className="sk-donut" viewBox="0 0 120 120" role="img" aria-label={'Distribusi kepuasan, '+satisfTotal+' jawaban'}>
-            <circle cx="60" cy="60" r="42" fill="none" className="sk-donut-bg" strokeWidth="16"/>
-            {(()=>{let offset=0;return slices.map(([l,v,c])=>{const circ=2*Math.PI*42;const d=satisfTotal?v/satisfTotal*circ:0;const o=offset;offset+=d;return d>0&&<circle key={l} cx="60" cy="60" r="42" fill="none" stroke={c} strokeWidth="16" strokeDasharray={d+' '+(circ-d)} strokeDashoffset={-o} transform="rotate(-90 60 60)"/>})})()}
-            <text x="60" y="56" textAnchor="middle" fontSize="24" fontWeight="800" fill="currentColor">{satisfTotal.toLocaleString('id-ID')}</text>
-            <text x="60" y="72" textAnchor="middle" fontSize="10" fill="currentColor" opacity=".45">Respon</text>
-          </svg>
-          <div className="sk-donut-legend">
-            {slices.map(([l,v,c])=>{const pct=share(v,satisfTotal);return <div key={l}><span className="sk-dot-lg" style={{background:c}}/><i>{l}</i><div className="sk-sd-track"><div style={{width:pct+'%',background:c}}/></div><small>{v.toLocaleString('id-ID')} ({pct}%)</small></div>})}
-            {!satisfTotal&&<small className="sk-empty-sm">Belum ada jawaban.</small>}
-          </div></>})()}
-        </div>
-        <div className="sk-donut-footer"><span><Info size={14}/> CSI: {csi}</span><span>NPS: {nps!=='—'&&nps>=0?'+':''}{nps}</span></div>
+      <section className="sk-panel sk-dash-report-card sk-service-report">
+        <ReportCardHead icon={Headphones} title="Report Layanan" onClick={()=>go('Laporan')}/>
+        <p className="sk-dash-report-sub">Evaluasi kualitas layanan.</p>
+        <div className="sk-report-rank-list sk-service-ranks">{topAspects.map(x=><div className="sk-report-rank" key={x.name}><span title={x.name}>{x.name}</span><i><b style={{width:Math.max(4,x.v/5*100)+'%'}}/></i><strong>{x.v.toFixed(2)}</strong></div>)}{!topAspects.length&&<small className="sk-empty-sm">Belum ada penilaian layanan.</small>}</div>
+      </section>
+
+      <section className="sk-panel sk-dash-report-card sk-satisfaction-report">
+        <ReportCardHead icon={Heart} title="Report Kepuasan" onClick={()=>go('Laporan')}/>
+        <p className="sk-dash-report-sub">Tingkat kepuasan pelanggan secara keseluruhan.</p>
+        <div className="sk-satisfaction-summary"><div className="sk-satisfaction-gauge"><div><b>{csiNum==null?'—':csiNum.toFixed(1)+'%'}</b><small>Customer Satisfaction Index</small></div></div><div className="sk-satisfaction-kpis"><div><small>CSI</small><b>{csiNum==null?'—':csiNum.toFixed(1)+'%'}</b></div><small className="sk-csi-caption">Indeks kepuasan pelanggan</small></div></div>
+        <div className="sk-report-mini-title">Distribusi Kepuasan</div>
+        <div className="sk-score-bars">{scoreDist.map((count,i)=><div className="sk-score-bar" key={i}><b>{share(count,scoreDist.reduce((a,b)=>a+b,0))}%</b><i><span style={{height:Math.max(3,count/scoreMax*100)+'%'}}/></i><small>{i+1}</small></div>)}</div>
+      </section>
+
+      <section className="sk-panel sk-dash-report-card sk-recommend-report">
+        <ReportCardHead icon={Lightbulb} title="Report Rekomendasi" onClick={()=>go('Laporan')}/>
+        <p className="sk-dash-report-sub">Faktor utama memilih AQPA.</p>
+        <div className="sk-factor-bars">{(rep.fak||[]).slice(0,4).map(x=><div className="sk-factor-bar" key={x.name}><b>{share(x.n,done)}%</b><i style={{height:Math.max(4,share(x.n,done))+'%'}}/><small title={x.name}>{x.name}</small></div>)}{!rep.fak?.length&&<small className="sk-empty-sm">Belum ada faktor pilihan.</small>}</div>
+        <div className="sk-nps-head"><div className="sk-report-mini-title">NPS Distribution</div><b className="sk-nps-value">NPS {npsNum==null?'—':(npsNum>=0?'+':'')+npsNum}</b></div>
+        <div className="sk-nps-stacked">{npsGroups.map((v,i)=><span key={i} style={{flexGrow:v}} className={'tone-'+i}>{share(v,npsGroups.reduce((a,b)=>a+b,0))}%</span>)}</div>
+        <div className="sk-nps-legend"><span>Promoter {share(npsGroups[0],npsGroups.reduce((a,b)=>a+b,0))}%</span><span>Passive + Detractor {share(npsGroups[1]+npsGroups[2],npsGroups.reduce((a,b)=>a+b,0))}%</span></div>
       </section>
     </div>
 
@@ -494,19 +504,21 @@ export default function SurveyKepuasan(){
       </header>
         {mode==='jawaban'&&resp?<div className="sk-resp-list">{resp.responses.map((r,idx)=>{
           const map=toMap(r.answers),qs=(resp.questions||[]).filter(q=>q.type!=='section'),items=typeof resp.items==='string'?JSON.parse(resp.items):resp.items||[];
-          return <div key={r.id} className="sk-resp-card">
-            <div className="sk-resp-head"><strong>Responden {idx+1}</strong><span className="sk-resp-meta">{r.source} · {new Date(r.submitted_at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})}</span></div>
-            <div className="sk-resp-body">{qs.map(q=>{
-              const v=map[q.id];
-              if(v===''||v==null)return null;
-              const label=q.title;
-              if(q.type==='nps')return <div key={q.id} className="sk-resp-row"><span className="sk-resp-q">{label}</span><span className="sk-resp-a">{v}</span></div>;
-              if(isRated(q)&&q.perItem)return <div key={q.id} className="sk-resp-row"><span className="sk-resp-q">{label}</span><span className="sk-resp-a">{(Array.isArray(v)?v:[]).map((x,i)=><span key={i}>{itemName(items[i])||'Item '+(i+1)}: <b>{x||'—'}</b></span>)}</span></div>;
-              if(isRated(q))return <div key={q.id} className="sk-resp-row"><span className="sk-resp-q">{label}</span><span className="sk-resp-a"><b>{v}</b>{q.type==='scale'?' / '+q.max:''}</span></div>;
-              if(q.type==='choice'&&q.mode==='multi')return <div key={q.id} className="sk-resp-row"><span className="sk-resp-q">{label}</span><span className="sk-resp-a">{(Array.isArray(v)?v:[v]).join(', ')}</span></div>;
-              return <div key={q.id} className="sk-resp-row"><span className="sk-resp-q">{label}</span><span className="sk-resp-a">{String(v)}</span></div>;
-            })}</div>
-          </div>})}{!resp.responses.length&&<p className="sk-empty">Belum ada jawaban.</p>}</div>
+          const points=qs.map(q=>{
+            const v=map[q.id];
+            if(v===''||v==null)return null;
+            let answer;
+            if(q.type==='nps')answer=<span>{v}</span>;
+            else if(isRated(q)&&q.perItem)answer=<div className="sk-resp-itemlist">{(Array.isArray(v)?v:[]).map((x,i)=><span key={i}>{itemName(items[i])||'Item '+(i+1)}<b>{x||'—'}{q.type==='scale'?' / '+q.max:''}</b></span>)}</div>;
+            else if(isRated(q))answer=<strong>{v}{q.type==='scale'?' / '+q.max:''}</strong>;
+            else if(q.type==='choice'&&q.mode==='multi')answer=<span>{(Array.isArray(v)?v:[v]).join(', ')}</span>;
+            else answer=<span>{String(v)}</span>;
+            return <details key={q.id} className="sk-resp-point"><summary><span>{q.title}</span><ChevronDown size={16}/></summary><div className="sk-resp-answer">{answer}</div></details>;
+          }).filter(Boolean);
+          return <details key={r.id} className="sk-resp-card">
+            <summary className="sk-resp-head"><span className="sk-resp-headcopy"><strong>Responden {idx+1}</strong><span className="sk-resp-meta">{r.source} · {new Date(r.submitted_at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})} · {points.length} poin</span></span><ChevronDown size={18} className="sk-resp-arrow"/></summary>
+            <div className="sk-resp-body">{points.length?points:<p className="sk-empty">Belum ada poin jawaban.</p>}</div>
+          </details>})}{!resp.responses.length&&<p className="sk-empty">Belum ada jawaban.</p>}</div>
         :mode==='jawaban'?<p className="sk-empty">Memuat jawaban…</p>
         :mode==='input'?<div className="sk sk-public sk-previewbox sk-pvinput"><AnswerForm key={(f?.id||'new')+'i'+form.items.join()} form={form} customerView preview readOnly={done} note={note}/></div>
         :<PaperView form={form} id={(f?.id||'new')+form.items.join()+(f?.submitted_at||'')}/>}

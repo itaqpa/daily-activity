@@ -2,7 +2,9 @@ import express from 'express';
 import pkg from 'pg';
 const { Pool } = pkg;
 import dotenv from 'dotenv';
+import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getUserPermissionScope } from '../utils/dataScopeHelper.js';
+import { minioClient } from './surveyEngineRoutes.js';
 
 dotenv.config();
 
@@ -16,12 +18,39 @@ const pool = new Pool({
 
 const router = express.Router();
 
+// Semua endpoint modul ini wajib login
+router.use((req, res, next) =>
+  (req.user?.id ? next() : res.status(401).json({ error: 'Silakan login terlebih dahulu' })));
+
+// getUserPermissionScope selalu mengembalikan scope (minimal 'OWN'), juga untuk user yang tidak punya
+// izinnya. Jadi kepemilikan izin dicek langsung, dari sumber yang sama dengan /api/me (dipakai tampilan).
 async function hasPerm(req, permName) {
-  const info = await getUserPermissionScope(pool, req.user, permName);
-  return info.isSuperAdmin || Boolean(info.scope);
+  const { rows } = await pool.query(
+    `SELECT 1
+       FROM users u
+      WHERE u.id = $1
+        AND (u.jabatan_id = 1 OR LOWER(COALESCE(u.role, '')) IN ('superadmin', 'super admin')
+          OR EXISTS (
+            SELECT 1 FROM permissions p
+             WHERE p.nama_permission = $2 AND (
+               EXISTS (SELECT 1 FROM user_permissions up WHERE up.user_id = u.id AND up.permission_id = p.id)
+               OR EXISTS (SELECT 1 FROM divisi_permissions dp WHERE dp.divisi_id = u.divisi_id AND dp.permission_id = p.id)
+               OR EXISTS (
+                 SELECT 1 FROM jabatan_permissions jp
+                  WHERE jp.permission_id = p.id
+                    AND (jp.divisi_id = u.divisi_id OR jp.divisi_id IS NULL)
+                    AND (jp.jabatan_id = u.jabatan_id
+                      OR jp.jabatan_id IN (SELECT jabatan_id FROM user_additional_roles WHERE user_id = u.id))
+               )
+             )
+          ))`,
+    [req.user.id, permName]
+  );
+  return rows.length > 0;
 }
 
 async function canAccessProject(req, projectId) {
+  if (!(await hasPerm(req, 'install_project_view'))) return false;
   const { scope, isSuperAdmin } = await getUserPermissionScope(pool, req.user, 'install_project_view');
   if (isSuperAdmin) return true;
   if (!scope) return false;
@@ -50,6 +79,43 @@ pool.query(`
   ALTER TABLE install_v2_audit_logs ADD COLUMN IF NOT EXISTS actor_name TEXT DEFAULT 'System';
   CREATE INDEX IF NOT EXISTS idx_install_v2_audit_project ON install_v2_audit_logs(project_id, created_at DESC);
 `).catch(() => {});
+
+// Evidence (foto / PDF) per item progres harian dan per pengeluaran. Terpisah dari tabel harian
+// karena baris harian dihapus & ditulis ulang setiap kali laporan disimpan.
+pool.query(`
+  CREATE TABLE IF NOT EXISTS install_v2_evidences (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES install_v2_projects(id) ON DELETE CASCADE,
+    day_date DATE NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('progress', 'cost')),
+    ref_id TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    object_key TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    uploaded_by TEXT DEFAULT 'System',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS idx_install_v2_evidence_project ON install_v2_evidences(project_id, day_date);
+`).catch((err) => console.error('Gagal menyiapkan tabel install_v2_evidences:', err.message));
+
+const EVIDENCE_BUCKET = 'installation-project';
+const EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
+const EVIDENCE_COLS = `id, day_date::text AS date, kind, ref_id, file_name, mime_type, file_size, uploaded_by, created_at`;
+
+// Jenis file ditentukan dari isinya, bukan dari nama atau tipe yang dikirim browser
+const sniffEvidence = (b) => {
+  if (b.length < 12) return null;
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (b.readUInt32BE(0) === 0x89504e47) return { mime: 'image/png', ext: 'png' };
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return { mime: 'image/webp', ext: 'webp' };
+  if (b.toString('latin1', 0, 5) === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
+  return null;
+};
+const cleanSegment = (v, fallback) => String(v || fallback).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60) || fallback;
+const canEditDaily = async (req) =>
+  (await hasPerm(req, 'daily_progress_create')) || (await hasPerm(req, 'daily_progress_edit')) || (await hasPerm(req, 'install_project_edit'));
+const actorOf = (req) => req.body?.actor_name || req.user?.name || req.user?.username || 'System';
 
 const fmtRp = (n) => 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
 const fmtPct = (f) => ((Number(f) || 0) * 100).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
@@ -162,6 +228,10 @@ router.put('/master', async (req, res) => {
 // PROJECTS
 // ============================================================================
 
+// ID baris baseline = ID item aslinya. Data lama bisa berawalan `bl_<projectId>_` berulang-ulang,
+// karena dulu awalannya ditambahkan lagi setiap project disimpan.
+const baselineLineId = (pid, l) => String(l.line_id || l.id).replaceAll(`bl_${pid}_`, '');
+
 async function hydrateProject(client, row) {
   const pid = row.id;
   const [linesRes, jobsRes, baseRes, mpPlanRes, costPlanRes, mpRes, teamsRes, tmRes] = await Promise.all([
@@ -247,7 +317,9 @@ async function hydrateProject(client, row) {
     teams,
     mpPlan: personPlans,
     costPlan,
-    baseline: row.baseline_ts ? { ts: Number(row.baseline_ts), lines: baseRes.rows } : null,
+    baseline: row.baseline_ts
+      ? { ts: Number(row.baseline_ts), lines: baseRes.rows.map((l) => ({ ...l, id: baselineLineId(pid, l), line_id: baselineLineId(pid, l) })) }
+      : null,
     summary: {
       actual: Number(row.summary_actual) || 0,
       plan: Number(row.summary_plan) || 0,
@@ -264,6 +336,9 @@ async function hydrateProject(client, row) {
 }
 
 router.get('/projects', async (req, res) => {
+  if (!(await hasPerm(req, 'install_project_view'))) {
+    return res.status(403).json({ error: 'Akses ditolak: butuh izin install_project_view' });
+  }
   try {
     const { scope, isSuperAdmin } = await getUserPermissionScope(pool, req.user, 'install_project_view');
 
@@ -349,7 +424,8 @@ router.post('/projects', async (req, res) => {
 });
 
 router.put('/projects/:id', async (req, res) => {
-  if (!(await hasPerm(req, 'install_project_edit')) && !(await hasPerm(req, 'install_project_progress'))) {
+  // Input Harian ikut memperbarui ringkasan project, jadi izin progres harian juga berlaku di sini
+  if (!(await hasPerm(req, 'install_project_progress')) && !(await canEditDaily(req))) {
     return res.status(403).json({ error: 'Akses ditolak: butuh izin install_project_edit' });
   }
   if (!(await canAccessProject(req, req.params.id))) {
@@ -445,7 +521,7 @@ router.put('/projects/:id', async (req, res) => {
         await client.query(
           `INSERT INTO install_v2_baseline_lines (id, project_id, line_id, code, product, area, qty, satuan, bobot, start_date, days)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-          [`bl_${pid}_${bl.id}`, pid, bl.id, bl.code || '', bl.product || '', bl.area || '', Number(bl.qty) || 0, bl.satuan || 'unit', Number(bl.bobot) || 0, bl.start, Math.max(1, parseInt(bl.days) || 1)]
+          [`bl_${pid}_${baselineLineId(pid, bl)}`, pid, baselineLineId(pid, bl), bl.code || '', bl.product || '', bl.area || '', Number(bl.qty) || 0, bl.satuan || 'unit', Number(bl.bobot) || 0, bl.start, Math.max(1, parseInt(bl.days) || 1)]
         );
       }
     }
@@ -516,8 +592,13 @@ router.delete('/projects/:id', async (req, res) => {
     return res.status(403).json({ error: 'Akses ditolak: bukan proyek Anda' });
   }
   try {
+    const ev = await pool.query('SELECT object_key FROM install_v2_evidences WHERE project_id = $1', [req.params.id]);
     await pool.query('DELETE FROM install_v2_projects WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
+    for (const { object_key: Key } of ev.rows) {
+      await minioClient.send(new DeleteObjectCommand({ Bucket: EVIDENCE_BUCKET, Key }))
+        .catch((err) => console.warn('Evidence tidak terhapus dari MinIO:', Key, err.message));
+    }
   } catch (err) {
     console.error('DELETE /projects/:id error:', err);
     res.status(500).json({ error: err.message });
@@ -871,6 +952,127 @@ router.get('/projects/:id/audit-logs', async (req, res) => {
   } catch (err) {
     console.error('GET /projects/:id/audit-logs error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
+// EVIDENCE (MinIO bucket: installation-project)
+// ============================================================================
+
+router.get('/projects/:id/evidences', async (req, res) => {
+  if (!(await canAccessProject(req, req.params.id))) {
+    return res.status(403).json({ error: 'Akses ditolak: tidak memiliki akses ke proyek ini' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT ${EVIDENCE_COLS} FROM install_v2_evidences WHERE project_id = $1 ORDER BY created_at, id`,
+      [req.params.id]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('GET evidences error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/projects/:id/evidences/:evId/file', async (req, res) => {
+  if (!(await canAccessProject(req, req.params.id))) {
+    return res.status(403).json({ error: 'Akses ditolak: tidak memiliki akses ke proyek ini' });
+  }
+  try {
+    const { rows } = await pool.query(
+      'SELECT object_key, mime_type FROM install_v2_evidences WHERE id = $1 AND project_id = $2',
+      [req.params.evId, req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Evidence tidak ditemukan' });
+    const obj = await minioClient.send(new GetObjectCommand({ Bucket: EVIDENCE_BUCKET, Key: rows[0].object_key }));
+    const body = Buffer.from(await obj.Body.transformToByteArray());
+    res.set({ 'Content-Type': rows[0].mime_type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=86400' });
+    res.send(body);
+  } catch (err) {
+    console.error('GET evidence file error:', err);
+    res.status(502).json({ error: 'Gagal mengambil file dari MinIO: ' + err.message });
+  }
+});
+
+router.post('/projects/:id/evidences', async (req, res) => {
+  const pid = req.params.id;
+  if (!(await canEditDaily(req))) {
+    return res.status(403).json({ error: 'Akses ditolak: butuh izin daily_progress_create atau daily_progress_edit' });
+  }
+  if (!(await canAccessProject(req, pid))) {
+    return res.status(403).json({ error: 'Akses ditolak: bukan proyek Anda' });
+  }
+  const { date, kind, ref_id: refId, ref_label: refLabel, file_name: fileName, data } = req.body || {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !['progress', 'cost'].includes(kind) || !refId || typeof data !== 'string') {
+    return res.status(400).json({ error: 'Data evidence tidak lengkap' });
+  }
+  const buffer = Buffer.from(data.replace(/^data:[^,]*,/, ''), 'base64');
+  if (buffer.length > EVIDENCE_MAX_BYTES) return res.status(413).json({ error: 'Ukuran file maksimal 10 MB' });
+  const type = sniffEvidence(buffer);
+  if (!type) return res.status(415).json({ error: 'Format file harus JPG, PNG, WEBP, atau PDF' });
+  try {
+    const proj = await pool.query('SELECT no, status FROM install_v2_projects WHERE id = $1', [pid]);
+    if (!proj.rows.length) return res.status(404).json({ error: 'Project tidak ditemukan' });
+    if (proj.rows[0].status === 'closed') return res.status(409).json({ error: 'Project sudah Closed, evidence tidak bisa diubah' });
+
+    const id = 'ev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+    const label = String(refLabel || refId).slice(0, 120);
+    const name = String(fileName || 'evidence').slice(0, 200);
+    const folder = kind === 'progress' ? 'progres' : 'biaya';
+    const key = `${cleanSegment(proj.rows[0].no, pid)}/${date}/${folder}/${cleanSegment(label, 'item')}/${id}_${cleanSegment(name.replace(/\.[^.]+$/, ''), 'evidence')}.${type.ext}`;
+    const actor = actorOf(req);
+
+    await minioClient.send(new PutObjectCommand({ Bucket: EVIDENCE_BUCKET, Key: key, Body: buffer, ContentType: type.mime }));
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO install_v2_evidences (id, project_id, day_date, kind, ref_id, file_name, object_key, mime_type, file_size, uploaded_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${EVIDENCE_COLS}`,
+        [id, pid, date, kind, String(refId), name, key, type.mime, buffer.length, actor]
+      );
+      await addAudit(client, pid, date, 0, 'evidence', 'tambah', `Upload evidence ${folder} ${label}: ${name}`, actor);
+      await client.query('COMMIT');
+      res.status(201).json(rows[0]);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      await minioClient.send(new DeleteObjectCommand({ Bucket: EVIDENCE_BUCKET, Key: key })).catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  } catch (err) {
+    console.error('POST evidence error:', err);
+    res.status(500).json({ error: 'Gagal mengunggah evidence: ' + err.message });
+  }
+});
+
+router.delete('/projects/:id/evidences/:evId', async (req, res) => {
+  const pid = req.params.id;
+  if (!(await canEditDaily(req))) {
+    return res.status(403).json({ error: 'Akses ditolak: butuh izin daily_progress_create atau daily_progress_edit' });
+  }
+  if (!(await canAccessProject(req, pid))) {
+    return res.status(403).json({ error: 'Akses ditolak: bukan proyek Anda' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT e.object_key, e.file_name, e.kind, e.day_date::text AS date, p.status
+         FROM install_v2_evidences e JOIN install_v2_projects p ON p.id = e.project_id
+        WHERE e.id = $1 AND e.project_id = $2`,
+      [req.params.evId, pid]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Evidence tidak ditemukan' });
+    const ev = rows[0];
+    if (ev.status === 'closed') return res.status(409).json({ error: 'Project sudah Closed, evidence tidak bisa diubah' });
+    await minioClient.send(new DeleteObjectCommand({ Bucket: EVIDENCE_BUCKET, Key: ev.object_key }));
+    await pool.query('DELETE FROM install_v2_evidences WHERE id = $1', [req.params.evId]);
+    await addAudit(pool, pid, ev.date, 0, 'evidence', 'hapus', `Hapus evidence ${ev.kind === 'progress' ? 'progres' : 'biaya'}: ${ev.file_name}`, actorOf(req));
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('DELETE evidence error:', err);
+    res.status(500).json({ error: 'Gagal menghapus evidence: ' + err.message });
   }
 });
 

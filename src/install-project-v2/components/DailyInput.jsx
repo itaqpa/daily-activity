@@ -14,6 +14,7 @@ import {
   FileText,
   Printer
 } from 'lucide-react';
+import EvidenceButton from './EvidenceButton';
 
 const CUACA = ['Cerah', 'Berawan', 'Hujan ringan', 'Hujan lebat'];
 const HARI_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
@@ -73,7 +74,9 @@ export default function DailyInput({
   jobNorm,
   levelOn,
   costPrefix,
-  nextCostNo
+  nextCostNo,
+  evidence,
+  canEditEvidence = false
 }) {
   const [newTeamName, setNewTeamName] = useState('');
   const [missingTeamNames, setMissingTeamNames] = useState({});
@@ -217,9 +220,12 @@ export default function DailyInput({
   };
 
   const handleDeleteCost = (costId) => {
+    const evs = evidence.listOf('cost', date, costId);
+    if (evs.length && !window.confirm(`Hapus biaya ini beserta ${evs.length} evidence-nya?`)) return;
     const nextDay = clone(curDay);
     nextDay.costs = (nextDay.costs || []).filter((c) => c.id !== costId);
     saveDayUpdate(nextDay);
+    evs.forEach((e) => evidence.remove(e.id).catch((err) => console.error('Gagal menghapus evidence:', err)));
   };
 
   // Lines sorting & filtering
@@ -821,6 +827,21 @@ export default function DailyInput({
                       })}
                     </div>
                   )}
+
+                  {(!done || inc > 0 || evidence.listOf('progress', date, l.id).length > 0) && (
+                    <div>
+                      <EvidenceButton
+                        dark={dark}
+                        evidence={evidence}
+                        kind="progress"
+                        date={date}
+                        refId={l.id}
+                        refLabel={l.code}
+                        title={`${l.code} · ${l.product}${l.area ? ` · ${l.area}` : ''} · ${fmtDate(date)}`}
+                        canEdit={canEditEvidence}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -867,6 +888,7 @@ export default function DailyInput({
                 <th className="py-2.5 px-3 font-semibold">Qty</th>
                 <th className="py-2.5 px-3 font-semibold">Harga satuan</th>
                 <th className="py-2.5 px-3 font-semibold text-right">Total</th>
+                <th className="py-2.5 px-3 font-semibold">Evidence</th>
                 <th className="py-2.5 px-3 w-8"></th>
               </tr>
             </thead>
@@ -879,6 +901,7 @@ export default function DailyInput({
                   <td className="py-2 px-3 font-mono text-right">{todayInfo.mp}</td>
                   <td className="py-2 px-3 font-mono text-right text-slate-400">–</td>
                   <td className="py-2 px-3 text-right font-mono font-semibold whitespace-nowrap">{fmtRp(todayInfo.base)}</td>
+                  <td className="py-2 px-3 text-slate-400">–</td>
                   <td className="py-2 px-3 text-center text-slate-400" title="Otomatis dari kehadiran manpower">
                     <Lock className="w-3.5 h-3.5 inline" />
                   </td>
@@ -892,6 +915,7 @@ export default function DailyInput({
                   <td className="py-2 px-3 font-mono text-right">{fmtNum(todayInfo.ot, 1)}</td>
                   <td className="py-2 px-3 font-mono text-right text-slate-400">–</td>
                   <td className="py-2 px-3 text-right font-mono font-semibold whitespace-nowrap">{fmtRp(todayInfo.otCost)}</td>
+                  <td className="py-2 px-3 text-slate-400">–</td>
                   <td className="py-2 px-3 text-center text-slate-400" title="Otomatis dari jam lembur">
                     <Lock className="w-3.5 h-3.5 inline" />
                   </td>
@@ -899,7 +923,7 @@ export default function DailyInput({
               )}
               {(curDay.costs || []).length === 0 && todayInfo.base <= 0 && todayInfo.otCost <= 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-3 px-3 text-slate-400">
+                  <td colSpan={8} className="py-3 px-3 text-slate-400">
                     Belum ada biaya hari ini.
                   </td>
                 </tr>
@@ -954,6 +978,19 @@ export default function DailyInput({
                     <td className="py-1.5 px-2 text-right font-mono font-semibold whitespace-nowrap">
                       {fmtRp(num(c.qty) * num(c.price))}
                     </td>
+                    <td className="py-1.5 px-2">
+                      <EvidenceButton
+                        compact
+                        dark={dark}
+                        evidence={evidence}
+                        kind="cost"
+                        date={date}
+                        refId={c.id}
+                        refLabel={c.no || c.kategori}
+                        title={`${c.no || c.kategori} · ${c.desc || c.kategori} · ${fmtDate(date)}`}
+                        canEdit={canEditEvidence}
+                      />
+                    </td>
                     <td className="py-1.5 px-2 text-center">
                       <button
                         type="button"
@@ -975,6 +1012,7 @@ export default function DailyInput({
                   Total biaya hari ini
                 </td>
                 <td className="py-2.5 px-3 text-right font-mono text-sm">{fmtRp(todayInfo.cost)}</td>
+                <td />
                 <td />
               </tr>
             </tfoot>

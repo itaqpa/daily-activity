@@ -210,6 +210,7 @@ export default function InstallProjectV2Page() {
             days={daysByProj[activeProject.id] || {}}
             activeTab={activeMenu}
             perms={perms}
+            actorName={actorName}
             onTabChange={setActiveMenu}
             onBack={() => setActiveMenu('projects')}
             onUpdateProject={(updated) => {
