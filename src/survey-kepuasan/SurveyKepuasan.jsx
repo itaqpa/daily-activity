@@ -22,10 +22,10 @@ function Countdown({f}){
 }
 const columns={no_so:'No. SO',tgl_so:'Tanggal SO',no_pelanggan:'No. pelanggan',nama_pelanggan:'Pelanggan',nama_salesman:'Sales',no_barang:'No. barang',deskripsi_barang:'Barang',category_produk:'Kategori',tgl_estimasi:'Estimasi kirim',no_pengiriman:'No. pengiriman',tgl_pengiriman:'Tanggal kirim',no_invoice:'No. invoice',tgl_invoice:'Tanggal invoice'};
 const pages=[['Dashboard',LayoutDashboard],['Data master',Database],['Form survei',Files],['Master pertanyaan',ClipboardList],['Laporan',ChartColumn]];
-function FilterPop({label,on,chip,value,icon,children}){
+function FilterPop({label,on,chip,value,icon,shortLabel,children}){
   const [pop,setPop]=useState(null);
   const open=e=>{const r=e.currentTarget.getBoundingClientRect();setPop(p=>p?null:{x:Math.max(8,Math.min(r.left,window.innerWidth-300)),y:r.bottom+6})};
-  return <>{chip?<button type="button" className={'sk-fbtn'+(on?' on':'')} onClick={open}>{icon}<span>{label}</span><em>{value||'Semua'}</em><ChevronDown size={14}/></button>:<button type="button" className={'sk-hf'+(on?' on':'')} aria-label={'Filter '+label} onClick={open}><Funnel size={13}/></button>}
+  return <>{chip?<button type="button" className={'sk-fbtn'+(on?' on':'')} onClick={open}>{icon}<span className={shortLabel?'sk-f-label-pair':''}><span className="sk-filter-label">{label}</span>{shortLabel&&<span className="sk-filter-short">{shortLabel}</span>}</span><em>{value||'Semua'}</em><ChevronDown size={14}/></button>:<button type="button" className={'sk-hf'+(on?' on':'')} aria-label={'Filter '+label} onClick={open}><Funnel size={13}/></button>}
     {pop&&<><div className="sk-fback" onClick={()=>setPop(null)}/><div className="sk-fpop sk-colpop" role="dialog" aria-label={'Filter '+label} style={{position:'fixed',left:pop.x,top:pop.y,right:'auto'}}>{children}<div className="sk-fact"><button type="button" className="sk-btn-primary" onClick={()=>setPop(null)}>Selesai</button></div></div></>}</>;
 }
 function ColFilter({options,selected,onChange,sortKey,srt,setSrt,extra}){
@@ -42,9 +42,9 @@ function ColFilter({options,selected,onChange,sortKey,srt,setSrt,extra}){
     <div className="sk-cflist"><label className="all"><input type="checkbox" checked={allVis} ref={el=>{if(el)el.indeterminate=!allVis&&someVis}} onChange={toggleAll}/> (Pilih semua)</label>{vis.map(([v,l])=><label key={v}><input type="checkbox" checked={set.has(v)} onChange={()=>toggle(v)}/> {l}</label>)}{!vis.length&&<p className="sk-empty">Tidak ditemukan.</p>}</div>
   </div>;
 }
-function Table({heads,rows,orders=false}){
+function Table({heads,rows,orders=false,mobileCards=false}){
   const lab=h=>h.label||h;
-  return <div className={orders ? "sk-scroll sk-orders" : "sk-scroll"}><table><thead><tr>{heads.map(h=><th key={lab(h)}>{h.cell||(h.node?<span className="sk-th">{lab(h)}<FilterPop label={lab(h)} on={h.on}>{h.node}</FilterPop></span>:h)}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j} data-label={lab(heads[j])}>{cell??'—'}</td>)}</tr>)}</tbody></table>{!rows.length&&<p className="sk-empty">Belum ada data untuk pilihan ini.</p>}</div>
+  return <div className={'sk-scroll'+(orders?' sk-orders':'')+(mobileCards?' sk-mobile-cards':'')}><table><thead><tr>{heads.map(h=><th key={lab(h)}>{h.cell||(h.node?<span className="sk-th">{lab(h)}<FilterPop label={lab(h)} on={h.on}>{h.node}</FilterPop></span>:h)}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j} data-label={lab(heads[j])}>{cell??'—'}</td>)}</tr>)}</tbody></table>{!rows.length&&<p className="sk-empty">Belum ada data untuk pilihan ini.</p>}</div>
 }
 function Pager({total,page,per,onPage}){
   const last=Math.max(Math.ceil(total/per)-1,0),cur=Math.min(page,last),from=cur*per;
@@ -140,7 +140,7 @@ function FormList({records,forms,admin,can,busy,run,reload,search,find,chips,hea
   const pickAll=<input type="checkbox" aria-label="Pilih semua di halaman ini" checked={allOn} ref={el=>{if(el)el.indeterminate=!allOn&&someOn}} onChange={()=>mark(rows,!allOn)}/>;
   const cells=rowsFor(rows).map((r,i)=>[<input type="checkbox" aria-label={'Pilih '+rows[i].customerNo} checked={sel.has(formKey(rows[i]))} onChange={e=>mark([rows[i]],e.target.checked)}/>,...r,actions(rows[i])]);
   return <div className="sk-form">
-    <section className="sk-panel sk-ftb"><label className="sk-fsearch"><Search size={17}/><input placeholder={admin?'Cari nomor CSR, customer, sales, atau produk…':'Cari nomor CSR atau nama customer…'} aria-label="Cari form" value={search} onChange={e=>{find(e.target.value);setPage(0)}}/>{search&&<button type="button" aria-label="Hapus pencarian" onClick={()=>{find('');setPage(0)}}><X size={14}/></button>}</label>{chips}</section>
+    <section className="sk-panel sk-ftb"><label className="sk-fsearch"><Search size={17}/><input placeholder={admin?'Cari customer atau No. CSR…':'Cari nomor CSR atau customer…'} aria-label="Cari form" value={search} onChange={e=>{find(e.target.value);setPage(0)}}/>{search&&<button type="button" aria-label="Hapus pencarian" onClick={()=>{find('');setPage(0)}}><X size={14}/></button>}</label>{chips}</section>
     {picked.length>0&&<div className="sk-bulk"><label><input type="checkbox" checked aria-label="Batalkan pilihan" title="Batalkan pilihan" onChange={()=>setSel(new Set())}/><b>{n(picked.length)} dipilih</b></label>
       {can.create&&<button type="button" className="main" disabled={busy||!waiting.length} title={waiting.length?'':'Pilih form yang menunggu jawaban'} onClick={()=>prepare(waiting)}><Send size={15}/> Kirim pengingat{waiting.length>0&&' ('+n(waiting.length)+')'}</button>}
       {can.create&&<button type="button" disabled={busy||!fresh.length} title={fresh.length?'':'Pilih customer yang formnya belum dibuat'} onClick={()=>create(fresh)}><FilePlus size={15}/> Buat form{fresh.length>0&&' ('+n(fresh.length)+')'}</button>}
@@ -213,9 +213,9 @@ export default function SurveyKepuasan(){
   const fh={cust:(l,k)=>({label:l,node:cN(k),on:!!fc}),sales:(l,k)=>({label:l,node:sN(k),on:!!fs}),prod:(l,k)=>({label:l,node:pN(k),on:!!fp}),per:(l,k)=>({label:l,node:tN(k),on:pvs!=null})};
   const reset=()=>{setFs(null);setFc(null);setFp(null);setFst(null);setPv(null);setSrt({k:'',d:1});setMpage(0)};
   const pick=(sel,f=v=>v)=>sel==null?'Semua':sel.length===1?f(sel[0]):sel.length+' dipilih';
-  const chips=<span className="sk-chipsrow"><FilterPop chip label="Periode" on={pvs!=null} value={pvs==null?'Semua':pvs.length===1?one(pvs[0]).replace(/^Tahun /,''):pvs.length+' dipilih'}>{tN()}</FilterPop>{admin&&<FilterPop chip label="Sales" on={!!fs} value={pick(fs)}>{sN()}</FilterPop>}<FilterPop chip label="Customer" on={!!fc} value={pick(fc,v=>(custList.find(c=>c[0]===v)||[v,v])[1])}>{cN()}</FilterPop><FilterPop chip label="Produk" on={!!fp} value={pick(fp,itemName)}>{pN()}</FilterPop>{(fs||fc||fp||pvs!=null)&&<button type="button" className="sk-freset" onClick={reset}><X size={13}/> Reset</button>}</span>;
+  const chips=<span className="sk-chipsrow"><FilterPop chip label="Periode" on={pvs!=null} value={pvs==null?'Semua':pvs.length===1?one(pvs[0]).replace(/^Tahun /,''):pvs.length+' dipilih'}>{tN()}</FilterPop>{admin&&<FilterPop chip label="Sales" on={!!fs} value={pick(fs)}>{sN()}</FilterPop>}<FilterPop chip label="Customer" shortLabel="Cust." on={!!fc} value={pick(fc,v=>(custList.find(c=>c[0]===v)||[v,v])[1])}>{cN()}</FilterPop><FilterPop chip label="Produk" on={!!fp} value={pick(fp,itemName)}>{pN()}</FilterPop>{(fs||fc||fp||pvs!=null)&&<button type="button" className="sk-freset" onClick={reset}><X size={13}/> Reset</button>}</span>;
   const resetForm=()=>{reset();find('');if(data?.activePeriod){setPtype('Triwulan');setPv([data.activePeriod])}};
-  const formChips=<span className="sk-chipsrow"><FilterPop chip icon={<CalendarDays size={16}/>} label="Periode" on={pvs!=null} value={pick(pvs,v=>one(v).replace(/^Tahun /,''))}>{tN()}</FilterPop><FilterPop chip icon={<Layers size={16}/>} label="Status" on={!!fst} value={pick(fst)}>{stN()}</FilterPop><button type="button" className="sk-freset" onClick={resetForm}><RefreshCw size={15}/> Reset filter</button></span>;
+  const formChips=<span className="sk-chipsrow"><FilterPop chip icon={<CalendarDays size={16}/>} label="Periode" on={pvs!=null} value={pick(pvs,v=>one(v).replace(/^Tahun /,''))}>{tN()}</FilterPop><FilterPop chip icon={<Layers size={16}/>} label="Status" on={!!fst} value={pick(fst)}>{stN()}</FilterPop><button type="button" className="sk-freset" aria-label="Reset filter" title="Reset filter" onClick={resetForm}><RefreshCw size={16}/><span>Reset filter</span></button></span>;
   const tableHeads=['No. CSR',fh.cust('Customer','customer'),...(admin?[fh.sales('Sales','sales'),fh.prod('Produk','items')]:[]),'Status'];
   const ordAcc={customer:x=>x.customer,period:x=>x.period,sales:x=>x.sales.join(', '),items:x=>x.items.map(itemName).join(', '),status:x=>x.status};
   if(editing)return <main className="sk sk-public"><AnswerForm form={editing} onCancel={()=>edit(null)} onSubmit={async answers=>{await request('forms/'+editing.id+'/manual',{answers});edit(null);await run(reload)}}/></main>;
@@ -241,19 +241,19 @@ export default function SurveyKepuasan(){
         <button className="sk-topbar-icon sk-topbar-avatar" title={userName} aria-label={userName}>{userName[0]}</button>
       </div>
     </header>
-    <main>
-      {!(page==='Form survei'&&view)&&<header className="sk-pagehead">
+    <main className={page==='Form survei'&&!view?'sk-main-form':page==='Laporan'?'sk-main-report':''}>
+      {!(page==='Form survei'&&view)&&<header className={'sk-pagehead'+(page==='Dashboard'?' sk-dashhead':'')+(page==='Form survei'&&!view?' sk-formhead':'')+(page==='Laporan'?' sk-reporthead':'')}>
         <div className="sk-headtitle">
           {page==='Form survei'&&!view&&<span className="sk-headic"><Files size={22}/></span>}
           {page==='Laporan'&&<span className="sk-headic"><ChartColumn size={22}/></span>}
           <div>
-            <h1>{page==='Dashboard'?'Overview Survey Kepuasan':page==='Laporan'?'Laporan Survey Kepuasan':page}{page==='Form survei'&&!view&&data&&<small className="sk-hstat">{[[records.length,'form'],[done,'sudah diisi'],[pending,'menunggu'],[records.length-done-pending,'belum dibuat']].map(([v,l])=><span key={l}>{v.toLocaleString('id-ID')} {l}</span>)}</small>}</h1>
-            {page!=='Dashboard'&&page!=='Laporan'&&<p>{descriptions[page]}</p>}
+            <h1>{page==='Dashboard'?'Overview Survey Kepuasan':page==='Laporan'?'Laporan Survey Kepuasan':page}</h1>
+            {page!=='Dashboard'&&page!=='Laporan'&&page!=='Form survei'&&<p>{descriptions[page]}</p>}
           </div>
         </div>
         <div className="sk-head-actions">
-          {page==='Dashboard'&&<span className="sk-period-label"><CalendarDays size={14}/> Periode: {prange||plabel}</span>}
-          {page==='Dashboard'&&admin&&<button className="sk-btn-primary" onClick={()=>go('Form survei')}>Unduh laporan <Download size={15}/></button>}
+          {page==='Dashboard'&&<span className="sk-period-label"><CalendarDays size={14}/> <span className="sk-period-prefix">Periode: </span><span className="sk-period-value">{prange||plabel}</span></span>}
+          {page==='Dashboard'&&admin&&<button className="sk-btn-primary" onClick={()=>go('Form survei')}><span className="sk-report-full">Unduh laporan</span><span className="sk-report-short">Laporan</span> <Download size={15}/></button>}
         </div>
       </header>}
   {data&&page==='Laporan'&&<section className="sk-ftool" aria-label="Filter data"><span className="sk-ftl"><Funnel size={15}/> Filter data</span>{chips}{page==='Laporan'&&can.export&&rep.n>0&&<div className="sk-actions sk-ftool-dl">{['PDF','Excel'].map(t=><button key={t} type="button" className="sk-iconbtn" title={'Unduh '+t} aria-label={'Unduh '+t} onClick={()=>run(()=>downloadReport(t,'Report Kepuasan Pelanggan '+plabel,sections,{period:plabel+' · '+prange,filters:[fs?fs.length+' sales':'',fc?fc.length+' customer':'',fp?fp.map(itemName).join(', '):''].filter(Boolean).join(' · '),kpi:rep.kpi,note:NOTE}))}>{t==='PDF'?<FileText size={17}/>:<FileSpreadsheet size={17}/>} Unduh {t}</button>)}</div>}</section>}
@@ -396,10 +396,10 @@ export default function SurveyKepuasan(){
       {!names.length?<p className="sk-empty">Belum ada data sales. Sinkronkan data SO terlebih dahulu.</p>
       :<div className="sk-scroll sk-assign"><table><thead><tr><th>Sales (dari Akurasi)</th><th>Akun staff</th><th>Penugasan</th></tr></thead><tbody>{names.map(name=>{
         const value=owners[name]??autos[name]??'',auto=owners[name]===undefined&&autos[name]!==undefined;
-        return <tr key={name}><td><strong>{name}</strong></td>
-          <td><select aria-label={'Akun untuk '+name} disabled={busy||!can.edit} value={value} onChange={e=>run(async()=>{await request('owners',{sales:name,id:e.target.value});await reload()})}>
+        return <tr key={name}><td data-label="Sales (dari Akurasi)"><strong>{name}</strong></td>
+          <td data-label="Akun staff"><select aria-label={'Akun untuk '+name} disabled={busy||!can.edit} value={value} onChange={e=>run(async()=>{await request('owners',{sales:name,id:e.target.value});await reload()})}>
             <option value="">Belum ditugaskan</option>{(data.accounts||[]).map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></td>
-          <td><span className={'sk-tag s'+(value?(auto?1:2):0)}>{value?(auto?'Otomatis dari nama':'Manual'):'Belum ditugaskan'}</span></td></tr>})}</tbody></table></div>}
+          <td data-label="Penugasan"><span className={'sk-tag s'+(value?(auto?1:2):0)}>{value?(auto?'Otomatis dari nama':'Manual'):'Belum ditugaskan'}</span></td></tr>})}</tbody></table></div>}
     </section>;
   })()}
   {page==='Data master'&&admin&&mrows&&mtab==='kirim'&&(()=>{
@@ -432,7 +432,7 @@ export default function SurveyKepuasan(){
     </section>
     <section className="sk-panel">
       <div className="sk-title"><div><h2>Riwayat cut off</h2><p>{cutoffs.length?cutoffs.length+' kali cut off tercatat':'Belum ada cut off.'}</p></div></div>
-      {cutoffs.length>0&&<Table heads={['Triwulan','Cut off ke-','Tanggal cut off','Ditutup oleh','Jumlah SO','Jumlah item barang']} rows={cutoffs.map(c=>[<strong>{periodLabel(c.period)}</strong>,'#'+nth(c),fmt(c.cutoff_at),c.by||'—',c.so_count.toLocaleString('id-ID'),c.row_count.toLocaleString('id-ID')])}/>}
+      {cutoffs.length>0&&<Table mobileCards heads={['Triwulan','Cut off ke-','Tanggal cut off','Ditutup oleh','Jumlah SO','Jumlah item barang']} rows={cutoffs.map(c=>[<strong>{periodLabel(c.period)}</strong>,'#'+nth(c),fmt(c.cutoff_at),c.by||'—',c.so_count.toLocaleString('id-ID'),c.row_count.toLocaleString('id-ID')])}/>}
     </section>
     <section className="sk-panel">
       <div className="sk-title"><div><h2>Daftar pelanggan terkirim</h2><p>{list.length.toLocaleString('id-ID')} baris customer dan produk · hanya pengiriman yang sudah terkirim</p></div>
@@ -579,7 +579,7 @@ export default function SurveyKepuasan(){
       if(kind==='sales')setRd({title:'Hasil sales · '+name,heads:['Customer','Status','CSI','Rekomendasi'],rows:(rep.sd[name]||[]).map(x=>[x.customer,<span className={'sk-tag s'+(x.status==='Sudah menjawab'?2:0)}>{x.status}</span>,x.csi==null?'–':g(x.csi)+'%',x.rec??'–'])});
       else setRd({title:({prod:'Kepuasan produk',asp:'Kepuasan aspek',fak:'Faktor pemasok'})[kind]+' · '+name,heads:['Customer','Sales','Jawaban'],rows:(rep.who[kind].get(name)||[]).map(x=>[x.customer,x.sales,x.ans])})};
     const hb=(list,max,fmt,kind)=>list.length?list.map(x=>{const v=x.v??x.n,lo=x.v!=null&&x.v<4;return <button type="button" className={'sk-hb sk-hbx'+(lo?' lo':'')} key={x.name} title="Lihat customer dan jawabannya" onClick={()=>openRd(kind,x.name)}><span title={x.name}>{x.name}</span><i><u style={{width:Math.min(100,100*v/max)+'%'}}/></i><b>{fmt(x)}</b></button>}):<p className="sk-note">Belum ada data.</p>;
-    const tb=(name,align=[],onRow)=>{const [head,...rows]=sections[name];return rows.length?<div className="sk-scroll"><table className="sk-rt"><thead><tr>{head.map((h,i)=><th key={h} className={align.includes(i)?'c':''}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} className={align.includes(j)?'c':''}>{onRow&&j===0?<button type="button" className="sk-csr" title="Lihat customer" onClick={()=>onRow(c)}>{c}</button>:c}</td>)}</tr>)}</tbody></table></div>:<p className="sk-note">Tidak ada.</p>};
+    const tb=(name,align=[],onRow)=>{const [head,...rows]=sections[name];return rows.length?<div className="sk-scroll sk-report-table"><table className="sk-rt"><thead><tr>{head.map((h,i)=><th key={h} className={align.includes(i)?'c':''}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} data-label={head[j]} className={align.includes(j)?'c':''}>{onRow&&j===0?<button type="button" className="sk-csr" title="Lihat customer" onClick={()=>onRow(c)}>{c}</button>:c}</td>)}</tr>)}</tbody></table></div>:<p className="sk-note">Tidak ada.</p>};
     if(!rep.n)return <section className="sk-panel"><h2>Belum ada jawaban untuk dilaporkan</h2><p>Report terisi otomatis setelah jawaban customer masuk pada filter ini ({plabel}).</p></section>;
     const rateOf=r=>r.sent?100*r.cust/r.sent:null,rate=Math.round(rateOf(rep)||0),limited=rate<50||rep.n<5;
     const lastP=pvs?.length?[...pvs].sort().at(-1):null,endQ=!lastP?'9999':ptype==='Triwulan'?lastP:ptype==='Tahunan'?lastP+' T4':quarterOf(lastP);

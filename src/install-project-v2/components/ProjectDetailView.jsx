@@ -88,6 +88,8 @@ const planFrac = (l, d) => {
   return dayCount(l.start, d) / Math.max(1, l.days);
 };
 const planLines = (p) => (p.baseline ? p.baseline.lines : p.lines) || [];
+// Baris baseline disimpan dengan awalan `bl_<projectId>_` (bisa berulang tiap project disimpan)
+const planLineId = (p, l) => String(l.line_id || l.id).replaceAll(`bl_${p.id}_`, '');
 const planAt = (lines, d) => (lines || []).reduce((s, l) => s + num(l.bobot) * planFrac(l, d), 0);
 const plannedFinish = (p) => addDays(p.reg?.estStart, Math.max(1, p.reg?.estDays || 1) - 1);
 const planEnd = (p, lines) => maxD(plannedFinish(p), ...(lines || []).map(lineEnd));
@@ -663,7 +665,7 @@ export default function ProjectDetailView({
                 ) : (
                   <div>
                     {Object.entries(pg).map(([name, ls]) => {
-                      const bl = planLines(project).filter((l) => ls.some((x) => x.id === l.id));
+                      const bl = planLines(project).filter((l) => ls.some((x) => x.id === planLineId(project, l)));
                       const w = sumBobot(bl);
                       const pl = w > 0 ? planAt(bl, k.asOf) / w : 0;
                       const a = ls.reduce((s, l) => s + num(l.bobot) * lineActual(days, l.id, k.asOf), 0) / (sumBobot(ls) || 1);
@@ -1126,8 +1128,8 @@ export default function ProjectDetailView({
                 id: `auto-wage-${dt}`,
                 no: 'AUTO',
                 kategori: 'Upah manpower',
-                desc: `${inf.hadir} orang hadir × tarif Tabel 2`,
-                qty: inf.hadir,
+                desc: `${inf.mp} orang hadir × tarif Tabel 2`,
+                qty: inf.mp,
                 price: null,
                 total: inf.base
               }
@@ -1142,8 +1144,8 @@ export default function ProjectDetailView({
                 id: `auto-ot-${dt}`,
                 no: 'AUTO',
                 kategori: 'Lembur',
-                desc: `${fmtNum(inf.otH, 1)} jam lembur × tarif Tabel 2`,
-                qty: inf.otH,
+                desc: `${fmtNum(inf.ot, 1)} jam lembur × tarif Tabel 2`,
+                qty: inf.ot,
                 price: null,
                 total: inf.otCost
               }
