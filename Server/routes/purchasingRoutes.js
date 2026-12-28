@@ -1,5 +1,6 @@
 import express from 'express';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { connect as connectNats, StringCodec } from 'nats';
 
 const purchasingMinio = new S3Client({
   region: 'us-east-1',
@@ -239,6 +240,24 @@ async function fetchAllPoFromAkurasi() {
     if (batch.length < AKURASI_PAGE_SIZE) break;
   }
   return groupPerPo(allRows);
+}
+
+async function fetchPoFromAkurasi(noPo) {
+  const data = await fetchAkurasi(`/pembelian/${encodeURIComponent(noPo)}`);
+  const rows = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+  return groupPerPo(rows);
+}
+
+function normalizeNatsPayload(payload) {
+  const body = payload?.data ?? payload?.payload ?? payload?.po ?? payload?.purchase_order ?? payload;
+  const rows = Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : null;
+  if (rows && rows.length && (rows[0]?.no_pembelian || rows[0]?.no_po)) {
+    return rows[0]?.no_pembelian ? groupPerPo(rows) : rows;
+  }
+  if (body?.no_pembelian) return groupPerPo([body]);
+  if (body?.no_po) return [body];
+  const noPo = body?.no_pembelian || body?.no_po || body?.purchase_order_no || body?.po_number || body?.nomor_po || body?.no;
+  return noPo ? { noPo: String(noPo) } : null;
 }
 
 async function simpanKeDatabase(pool, poList) {
@@ -661,6 +680,73 @@ export default function purchasingRoutes(pool) {
   });
 
   let syncInProgress = false;
+  let natsQueue = Promise.resolve();
+  const natsStatus = { connected: false, last_message_at: null, last_error: null };
+
+  const processNatsMessage = async (message) => {
+    const codec = StringCodec();
+    let payload;
+    try { payload = JSON.parse(codec.decode(message.data)); }
+    catch (error) { throw new Error(`Payload NATS bukan JSON valid: ${error.message}`); }
+    const normalized = normalizeNatsPayload(payload);
+    if (!normalized) throw new Error('Payload NATS tidak memiliki data atau nomor PO yang dikenali');
+    let poList;
+    if (typeof normalized.noPo === 'string') {
+      let lastError;
+      for (let attempt = 1; attempt <= 4; attempt += 1) {
+        try {
+          poList = await fetchPoFromAkurasi(normalized.noPo);
+          if (poList.length) break;
+          lastError = new Error(`Detail PO ${normalized.noPo} tidak ditemukan`);
+        } catch (error) { lastError = error; }
+        if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+      }
+      if (!poList?.length) throw lastError || new Error(`Detail PO ${normalized.noPo} tidak ditemukan`);
+    } else {
+      poList = normalized;
+    }
+    await simpanKeDatabase(pool, poList);
+    natsStatus.last_message_at = new Date().toISOString();
+    natsStatus.last_error = null;
+    console.log(`[purchasing] NATS memproses ${poList.length} PO`);
+  };
+
+  if (process.env.NATS_URL && process.env.NATS_PURCHASE_ORDER_LIST_SUBJECT) {
+    (async function listenNats() {
+      const codec = StringCodec();
+      while (true) {
+        try {
+          const nc = await connectNats({ servers: process.env.NATS_URL, maxReconnectAttempts: -1, reconnectTimeWait: 3000 });
+          natsStatus.connected = true;
+          natsStatus.last_error = null;
+          console.log(`[purchasing] Terhubung ke NATS ${process.env.NATS_URL}; subject ${process.env.NATS_PURCHASE_ORDER_LIST_SUBJECT}`);
+          (async () => {
+            for await (const status of nc.status()) {
+              if (status.type === 'disconnect' || status.type === 'reconnecting') natsStatus.connected = false;
+              if (status.type === 'reconnect') natsStatus.connected = true;
+              console.warn(`[purchasing] NATS ${status.type}`);
+            }
+          })().catch((error) => { natsStatus.connected = false; natsStatus.last_error = error.message; });
+          const subscription = nc.subscribe(process.env.NATS_PURCHASE_ORDER_LIST_SUBJECT);
+          for await (const message of subscription) {
+            natsQueue = natsQueue.then(() => processNatsMessage(message)).catch((error) => {
+              natsStatus.last_error = error.message;
+              console.error('[purchasing] Gagal memproses event NATS:', error.message);
+            });
+          }
+          natsStatus.connected = false;
+          await nc.closed();
+        } catch (error) {
+          natsStatus.connected = false;
+          natsStatus.last_error = error.message;
+          console.error('[purchasing] Koneksi NATS gagal; mencoba kembali:', error.message);
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+        }
+      }
+    })();
+  } else {
+    console.warn('[purchasing] NATS tidak aktif: isi NATS_URL dan NATS_PURCHASE_ORDER_LIST_SUBJECT di environment');
+  }
 
   // GET /api/purchasing/sync-status — pantau progres sinkronisasi latar belakang
   router.get('/sync-status', async (req, res) => {
@@ -674,7 +760,8 @@ export default function purchasingRoutes(pool) {
         last_sync_at: row.last_sync_at || null,
         last_sync_status: row.last_sync_status || null,
         last_sync_message: row.last_sync_message || null,
-        total_po: row.total_po || 0
+        total_po: row.total_po || 0,
+        nats: natsStatus
       });
     } catch (error) {
       res.status(500).json({ error: `Gagal memeriksa status sync: ${error.message}` });

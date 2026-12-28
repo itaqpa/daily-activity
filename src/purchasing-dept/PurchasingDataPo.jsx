@@ -91,6 +91,7 @@ export default function PurchasingDataPo() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState(null);
+  const [natsState, setNatsState] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [syncing, setSyncing] = useState(false);
@@ -227,6 +228,20 @@ export default function PurchasingDataPo() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, status, sortConfig, selectedFilters]);
 
+  useEffect(() => {
+    let active = true;
+    const refreshNatsStatus = async () => {
+      try {
+        const response = await fetch(apiUrl('purchasing/sync-status'));
+        const result = await response.json().catch(() => ({}));
+        if (active && response.ok) setNatsState(result.nats || null);
+      } catch { /* status koneksi akan dicoba lagi pada interval berikutnya */ }
+    };
+    refreshNatsStatus();
+    const timer = setInterval(refreshNatsStatus, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, totalPages);
 
@@ -344,6 +359,9 @@ export default function PurchasingDataPo() {
             {loading ? 'Memuat...' : `${total} data`}
             {lastSyncAt && <span className="hidden lg:inline text-slate-400"> · sync {new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(lastSyncAt))}</span>}
           </span>
+          {natsState && <span className={`text-xs whitespace-nowrap ${natsState.connected ? 'text-emerald-700' : 'text-amber-700'}`} title={natsState.last_error || (natsState.last_message_at ? `Pesan NATS terakhir: ${new Date(natsState.last_message_at).toLocaleString('id-ID')}` : 'Menunggu pesan PO baru dari NATS')}>
+            NATS {natsState.connected ? 'terhubung' : 'terputus'}
+          </span>}
           <div className="flex items-center gap-2 sm:ml-auto">
             <button
               type="button"
