@@ -3,7 +3,7 @@ import { S3Client, PutObjectCommand, PutBucketPolicyCommand } from '@aws-sdk/cli
 import { syncSurveyPermissionsForUsers } from '../utils/surveyPermissions.js';
 import { getUserPermissionScope } from '../utils/dataScopeHelper.js';
 
-const minioClient = new S3Client({
+export const minioClient = new S3Client({
   region: 'us-east-1',
   endpoint: 'http://bucket.gte.co.id',
   forcePathStyle: true,

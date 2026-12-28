@@ -125,7 +125,8 @@ export const planEnd = (p, lines) => maxD(plannedFinish(p), ...(lines || []).map
 const lineKey = (l) => [l.id, l.product, l.area, num(l.qty), l.satuan, +num(l.bobot).toFixed(6), l.start, l.days].join('|');
 export const planDiffers = (p) =>
   !!p?.baseline &&
-  (p.baseline.lines || []).map(lineKey).join('#') !== (p.lines || []).map(lineKey).join('#');
+  // Urutan diabaikan: baseline diurutkan per kode, item project per urutan tampil
+  (p.baseline.lines || []).map(lineKey).sort().join('#') !== (p.lines || []).map(lineKey).sort().join('#');
 
 export const mpById = (p, id) => (p?.manpower || []).find((m) => m.id === id);
 export const teamById = (p, id) => (p?.teams || []).find((t) => t.id === id);

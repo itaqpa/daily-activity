@@ -20,6 +20,7 @@ import {
   X,
   Search
 } from 'lucide-react';
+import CurveDailyPoints from './CurveDailyPoints';
 
 const SATUAN = ['unit', 'set', 'pcs', 'm²', 'm'];
 const SOURCES = ['Internal', 'External'];
@@ -1693,6 +1694,19 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                         d={curvePlan
                           .map((v, i) => `${i === 0 ? 'M' : 'L'}${38 + (552 * i) / (curveDates.length - 1)},${150 - v * 135}`)
                           .join(' ')}
+                      />
+                      <CurveDailyPoints
+                        dark={dark}
+                        dates={curveDates}
+                        series={[
+                          { name: 'Rencana', color: dark ? '#22d3ee' : '#0284c7', points: curvePlan },
+                          ...(curveBase ? [{ name: 'Baseline', color: '#10b981', points: curveBase }] : [])
+                        ]}
+                        xAt={(i) => 38 + (552 * i) / (curveDates.length - 1)}
+                        yAt={(v) => 150 - v * 135}
+                        fmtDate={fmtDate}
+                        fmtPct={fmtPct}
+                        fontSize={10}
                       />
                     </svg>
                   </div>

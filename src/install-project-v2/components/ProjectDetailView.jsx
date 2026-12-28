@@ -19,6 +19,8 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import DailyInput from './DailyInput';
+import EvidenceButton from './EvidenceButton';
+import CurveDailyPoints from './CurveDailyPoints';
 import ManpowerView from './ManpowerView';
 import PlanView from './PlanView';
 import LaporanView from './LaporanView';
@@ -36,6 +38,7 @@ import {
   lineActual
 } from '../utils/calc';
 import { finalModel, exportModelToPdf, exportModelToXlsx } from '../utils/reportModels';
+import { useEvidence } from '../utils/useEvidence';
 
 const KATEGORI = ['Part / Material', 'Consumable', 'Sewa Alat', 'Transportasi', 'Akomodasi', 'Konsumsi', 'Lain-lain'];
 const CUACA = ['Cerah', 'Berawan', 'Hujan ringan', 'Hujan lebat'];
@@ -215,12 +218,14 @@ export default function ProjectDetailView({
   days = {},
   activeTab,
   perms = {},
+  actorName,
   onTabChange,
   onBack,
   onOpenPlan,
   onUpdateProject,
   onSaveDay
 }) {
+  const evidence = useEvidence(project?.id, actorName);
   const [localTab, setLocalTab] = useState('ringkasan');
   const [kurvaScope, setKurvaScope] = useState('project'); // 'project' | 'product' | 'area'
   const tab = activeTab || localTab;
@@ -402,6 +407,8 @@ export default function ProjectDetailView({
     }
     saveDayUpdate(nextDay);
   };
+
+  const canEditEvidence = Boolean(perms?.canDailyCreate || perms?.canDailyEdit) && !isClosed;
 
   const todayInfo = dayInfo(project, curDay, masterLevels);
   const prevCum = cumByLine(days, addDays(date, -1));
@@ -642,6 +649,15 @@ export default function ProjectDetailView({
                             </text>
                           </g>
                         )}
+                        <CurveDailyPoints
+                          dark={dark}
+                          dates={curveData.dates}
+                          series={[{ name: 'Rencana', color: '#2a78d6', points: curveData.plan }, { name: 'Aktual', color: '#eb6834', points: curveData.act }]}
+                          xAt={xAt}
+                          yAt={yAt}
+                          fmtDate={fmtDate}
+                          fmtPct={fmtPct}
+                        />
                       </svg>
                     </div>
                     <div className="flex items-center gap-4 text-xs text-slate-400">
@@ -913,7 +929,7 @@ export default function ProjectDetailView({
                 <p className="note">Riwayat perubahan role manpower, tim, progres, biaya, catatan, dan status (tersimpan relasional di database).</p>
               </div>
               <div className="seg" role="group" aria-label="Filter kategori log">
-                {[['all', 'Semua'], ['manpower', 'Manpower'], ['team', 'Tim'], ['progress', 'Progres'], ['cost', 'Biaya'], ['note', 'Catatan']].map(([ck, cl]) => (
+                {[['all', 'Semua'], ['manpower', 'Manpower'], ['team', 'Tim'], ['progress', 'Progres'], ['cost', 'Biaya'], ['evidence', 'Evidence'], ['note', 'Catatan']].map(([ck, cl]) => (
                   <button key={ck} type="button" onClick={() => setAuditCat(ck)} className={auditCat === ck ? 'on' : ''}>
                     {cl}
                   </button>
@@ -1097,6 +1113,8 @@ export default function ProjectDetailView({
           levelOn={levelOn}
           costPrefix={costPrefix}
           nextCostNo={nextCostNo}
+          evidence={evidence}
+          canEditEvidence={canEditEvidence && !isLocked}
         />
       )}
 
@@ -1370,12 +1388,13 @@ export default function ProjectDetailView({
                       <th className="n">Qty</th>
                       <th className="n">Harga satuan</th>
                       <th className="n">Total</th>
+                      <th>Evidence</th>
                       <th></th>
                     </tr>
                   </thead>
                   <tbody>
                     {allCostItems.length === 0 ? (
-                      <tr><td colSpan={8} className="note">Belum ada biaya dicatat.</td></tr>
+                      <tr><td colSpan={9} className="note">Belum ada biaya dicatat.</td></tr>
                     ) : (
                       allCostItems.map(({ date: dt, auto, c, locked }) => (
                         <tr key={`${dt}-${c.id}`} style={locked || auto ? { opacity: auto ? 0.85 : 0.65 } : undefined}>
@@ -1386,6 +1405,21 @@ export default function ProjectDetailView({
                           <td className="n">{num(c.qty)}</td>
                           <td className="n">{auto ? '-' : fmtRp(c.price)}</td>
                           <td className="n">{fmtRp(auto ? c.total : num(c.qty) * num(c.price))}</td>
+                          <td>
+                            {auto ? '–' : (
+                              <EvidenceButton
+                                compact
+                                dark={dark}
+                                evidence={evidence}
+                                kind="cost"
+                                date={dt}
+                                refId={c.id}
+                                refLabel={c.no || c.kategori}
+                                title={`${c.no || c.kategori} · ${c.desc || c.kategori} · ${fmtDate(dt)}`}
+                                canEdit={canEditEvidence && !locked}
+                              />
+                            )}
+                          </td>
                           <td className="n">
                             {auto ? (
                               <span title="Dihitung otomatis dari kehadiran & jam lembur di Input Harian">🔒</span>
@@ -1397,9 +1431,12 @@ export default function ProjectDetailView({
                               <button
                                 type="button"
                                 onClick={() => {
+                                  const evs = evidence.listOf('cost', dt, c.id);
+                                  if (evs.length && !window.confirm(`Hapus biaya ini beserta ${evs.length} evidence-nya?`)) return;
                                   const dayObj = clone(days[dt]);
                                   dayObj.costs = (dayObj.costs || []).filter((x) => x.id !== c.id);
                                   onSaveDay(project.id, dt, dayObj);
+                                  evs.forEach((e) => evidence.remove(e.id).catch((err) => console.error('Gagal menghapus evidence:', err)));
                                 }}
                                 className="x"
                               >
@@ -1518,6 +1555,15 @@ export default function ProjectDetailView({
                         </text>
                       </g>
                     )}
+                    <CurveDailyPoints
+                      dark={dark}
+                      dates={curveData.dates}
+                      series={[{ name: 'Rencana', color: '#2a78d6', points: curveData.plan }, { name: 'Aktual', color: '#eb6834', points: curveData.act }]}
+                      xAt={xAt}
+                      yAt={yAt}
+                      fmtDate={fmtDate}
+                      fmtPct={fmtPct}
+                    />
                   </svg>
                 </div>
                 <div className="flex items-center gap-4 text-xs text-slate-400">
@@ -1616,12 +1662,12 @@ export default function ProjectDetailView({
                   const acSeries = dates.map((d) => {
                     if (d > asOf) return null;
                     const c = cumByLine(days, d);
-                    const sum = ls.reduce((s, l) => s + num(l.bobot) * Math.min(1, c[l.id] || 0), 0);
+                    const sum = ls.reduce((s, l) => s + num(l.bobot) * Math.min(1, c[planLineId(project, l)] || 0), 0);
                     return bob > 0 ? sum / bob : 0;
                   });
                   const plNow = bob > 0 ? planAt(ls, asOf) / bob : 0;
                   const cNow = cumByLine(days, asOf);
-                  const acNow = bob > 0 ? ls.reduce((s, l) => s + num(l.bobot) * Math.min(1, cNow[l.id] || 0), 0) / bob : 0;
+                  const acNow = bob > 0 ? ls.reduce((s, l) => s + num(l.bobot) * Math.min(1, cNow[planLineId(project, l)] || 0), 0) / bob : 0;
                   const onTrack = acNow >= plNow - 0.005;
                   return (
                     <div key={name} className={`rounded-xl border p-3.5 space-y-2 ${dark ? 'border-slate-800 bg-slate-950/40' : 'border-slate-200 bg-slate-50/50'}`}>
@@ -1667,6 +1713,16 @@ export default function ProjectDetailView({
                             stroke="#eb6834"
                             strokeWidth="2.2"
                             d={acSeries.map((v, i) => (v == null ? null : `${i === 0 ? 'M' : 'L'}${xAt(i)},${yAt(v)}`)).filter(Boolean).join(' ')}
+                          />
+                          <CurveDailyPoints
+                            dark={dark}
+                            dates={dates}
+                            series={[{ name: 'Rencana', color: '#2a78d6', points: plSeries }, { name: 'Aktual', color: '#eb6834', points: acSeries }]}
+                            xAt={xAt}
+                            yAt={yAt}
+                            fmtDate={fmtDate}
+                            fmtPct={fmtPct}
+                            fontSize={10}
                           />
                         </svg>
                       </div>

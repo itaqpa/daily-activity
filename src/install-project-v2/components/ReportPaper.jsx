@@ -121,6 +121,7 @@ function SCurveFig({ spec }) {
           return (
             <g key={si}>
               <path d={d} fill="none" stroke={s.hex} strokeWidth={s.bold ? 2.6 : 2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dash ? '6 4' : undefined} />
+              {s.points.map((v, i) => (v == null ? null : <circle key={i} cx={X(i)} cy={Y(v)} r={clamp(((W - L - R) / Math.max(1, n - 1)) * 0.3, 0.9, 3)} fill={s.hex} />))}
               {showEnd && (
                 <>
                   <circle cx={X(li)} cy={Y(s.points[li])} r="4.5" fill={s.hex} stroke="#fff" strokeWidth="2" />

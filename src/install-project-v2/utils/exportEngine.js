@@ -91,7 +91,7 @@ function stylesXml(){
 }
 function chartXml(c){
  const ser=c.series.map((s,i)=>`<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:strRef><c:f>${xmlEsc(s.nameRef)}</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xmlEsc(s.name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>
-<c:spPr><a:ln w="${s.bold?31750:22225}" cap="rnd"><a:solidFill><a:srgbClr val="${String(s.hex).replace('#','').toUpperCase()}"/></a:solidFill>${s.dash?'<a:prstDash val="dash"/>':''}<a:round/></a:ln></c:spPr><c:marker><c:symbol val="none"/></c:marker>
+<c:spPr><a:ln w="${s.bold?31750:22225}" cap="rnd"><a:solidFill><a:srgbClr val="${String(s.hex).replace('#','').toUpperCase()}"/></a:solidFill>${s.dash?'<a:prstDash val="dash"/>':''}<a:round/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="${s.vals.length>90?2:s.vals.length>45?3:5}"/><c:spPr><a:solidFill><a:srgbClr val="${String(s.hex).replace('#','').toUpperCase()}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:marker>
 <c:cat><c:strRef><c:f>${xmlEsc(c.cats.ref)}</c:f><c:strCache><c:ptCount val="${c.cats.vals.length}"/>${c.cats.vals.map((v,k)=>`<c:pt idx="${k}"><c:v>${xmlEsc(v)}</c:v></c:pt>`).join('')}</c:strCache></c:strRef></c:cat>
 <c:val><c:numRef><c:f>${xmlEsc(s.ref)}</c:f><c:numCache><c:formatCode>0.0%</c:formatCode><c:ptCount val="${s.vals.length}"/>${s.vals.map((v,k)=>v==null?'':`<c:pt idx="${k}"><c:v>${(+v).toFixed(6)}</c:v></c:pt>`).join('')}</c:numCache></c:numRef></c:val><c:smooth val="0"/></c:ser>`).join('');
  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/>
@@ -205,7 +205,9 @@ function buildPdf(model){
   if(b.marker){const mi=b.dates.indexOf(b.marker);if(mi>=0){line(X(mi),py,X(mi),py+ph,MUTED,.6,'2 2');const s=toWin(b.markerLabel||fmtDate(b.marker));text(Math.min(X(mi)+3,x0+pw-tw(s,7,false)),py+8,s,7,false,MUTED)}}
   b.series.forEach(s=>{const c=hexRgb(s.hex||'2a78d6');let path='',open=false;
    s.points.forEach((v,i)=>{if(v==null){open=false;return}path+=`${X(i).toFixed(2)} ${(PH-Y(v)).toFixed(2)} ${open?'l':'m'} `;open=true});
-   if(path)ops.push(`${col(c)} RG ${s.bold?2:1.5} w 1 J 1 j ${s.dash?'[4 3] 0 d ':''}${path}S [] 0 d 0 J 0 j`)});
+   if(path)ops.push(`${col(c)} RG ${s.bold?2:1.5} w 1 J 1 j ${s.dash?'[4 3] 0 d ':''}${path}S [] 0 d 0 J 0 j`);
+   const r=clamp(pw/Math.max(1,n-1)*.3,.6,2.2);let dots='';s.points.forEach((v,i)=>{if(v!=null)dots+=`${X(i).toFixed(2)} ${(PH-Y(v)).toFixed(2)} m ${X(i).toFixed(2)} ${(PH-Y(v)).toFixed(2)} l `});
+   if(dots)ops.push(`${col(c)} RG ${(2*r).toFixed(2)} w 1 J ${dots}S 0 J`)});
   y=py+ph+20;let lx=M+36;
   b.series.forEach(s=>{const c=hexRgb(s.hex||'2a78d6');line(lx,y,lx+16,y,c,s.bold?2:1.5,s.dash?'4 3':null);const nm=toWin(s.name);text(lx+20,y+3,nm,8,false,INK);lx+=30+tw(nm,8,false)});
   y+=14;
