@@ -3,7 +3,7 @@ const MAX_PAGES = 50;
 const DEFAULT_FROM = '2026-01-01';
 const LOOKBACK_MONTHS = 3;
 const INSERT_CHUNK = 500;
-const FIELDS = ['no_so','tgl_so','no_pelanggan','nama_pelanggan','nama_salesman','no_barang','deskripsi_barang','category_produk','tgl_estimasi','no_pengiriman','tgl_pengiriman'];
+const FIELDS = ['no_so','tgl_so','no_pelanggan','nama_pelanggan','nama_salesman','no_barang','deskripsi_barang','category_produk','tgl_estimasi','no_pengiriman','tgl_pengiriman','no_invoice','tgl_invoice'];
 
 const day = value => (value ? String(value).slice(0, 10) : null);
 const iso = date => date.toISOString().slice(0, 10);
@@ -21,7 +21,7 @@ const CONCURRENCY = 4;
 function clean(body) {
   return (body.data || []).map(row => {
     const out = Object.fromEntries(FIELDS.map(f => [f, row[f] ?? null]));
-    for (const f of ['tgl_so', 'tgl_estimasi', 'tgl_pengiriman']) out[f] = day(out[f]);
+    for (const f of ['tgl_so', 'tgl_estimasi', 'tgl_pengiriman', 'tgl_invoice']) out[f] = day(out[f]);
     return out;
   });
 }
@@ -100,7 +100,7 @@ async function querySales(pool) {
   const date = col => "to_char(o." + col + ",'YYYY-MM-DD') AS " + col;
   const { rows } = await pool.query(
     'SELECT o.no_so,' + date('tgl_so') + ',o.no_pelanggan,o.nama_pelanggan,o.nama_salesman,o.no_barang,o.deskripsi_barang,o.category_produk,' +
-    date('tgl_estimasi') + ',o.no_pengiriman,' + date('tgl_pengiriman') + ',(' + SHIPPED + ') AS terkirim,c.period,c.id AS cutoff_id ' +
+    date('tgl_estimasi') + ',o.no_pengiriman,' + date('tgl_pengiriman') + ',o.no_invoice,' + date('tgl_invoice') + ',(' + SHIPPED + ') AS terkirim,c.period,c.id AS cutoff_id ' +
     'FROM kepuasan_sales_orders o ' +
     'LEFT JOIN kepuasan_cutoff_items ci ON ci.no_so=o.no_so AND ci.shipment=' + SHIPMENT + ' AND ' + SHIPPED + ' ' +
     'LEFT JOIN kepuasan_cutoffs c ON c.id=ci.cutoff_id ' +

@@ -40,6 +40,7 @@ export function analyze(forms,previous=[]){
     T.push(tl.length?tl.length+' jawaban perlu ditindaklanjuti karena ada nilai rendah atau rekomendasi 0–6.':'Tidak ada jawaban yang perlu ditindaklanjuti.');
     if(r.n<5)T.push('Jumlah jawaban masih sedikit, jadi hasilnya belum bisa mewakili semua customer.');
   }
+  r.dist=[1,2,3,4,5].map(s=>tot.filter(v=>Math.max(1,Math.round(v))===s).length);
   r.who=who;
   r.sd=Object.fromEntries([...new Set(forms.map(f=>f.sales))].map(name=>[name,forms.filter(f=>f.sales===name).map(f=>({customer:f.customer,status:f.answers?'Sudah menjawab':'Belum menjawab',csi:f.answers?csi(f):null,rec:f.answers?npsValue(f):null}))]));
   r.txt=T;
