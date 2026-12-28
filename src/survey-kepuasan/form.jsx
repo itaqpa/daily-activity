@@ -7,7 +7,7 @@ import './survey.css';
 export async function request(path, body) {
   const res=await fetch(apiUrl('survey-kepuasan/'+path),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result=await res.json().catch(()=>null);
-  if(!res.ok)throw new Error(result?.error || ({401:'Sesi berakhir. Masuk kembali melalui portal.',403:'Akun ini tidak memiliki akses.',409:'Form ini sudah diisi.',410:'Tautan sudah digunakan atau kedaluwarsa.'}[res.status]) || 'Layanan survei belum tersedia ('+res.status+').');
+  if(!res.ok)throw new Error(result?.error || ({401:'Sesi berakhir. Masuk kembali melalui portal.',403:'Akun ini tidak memiliki akses.',410:'Tautan sudah digunakan atau kedaluwarsa.'}[res.status]) || 'Layanan survei belum tersedia ('+res.status+').');
   return result;
 }
 const blank=(q,items)=>q.type==='choice'&&q.mode==='multi'?[]:(q.type==='scale'||q.type==='desc')&&q.perItem?items.map(()=> ''):'';
@@ -135,7 +135,6 @@ export function PublicSurvey(){
         if(!current)return;
         survey=data.forms?.find(f=>f.id===formId);
         if(!survey)throw new Error('Form ini tidak ditemukan di daftar survei Anda.');
-        if(survey.answers)throw new Error('Form ini sudah diisi.');
       }else{
         survey=await request('public',{token});
       }
@@ -151,6 +150,9 @@ export function PublicSurvey(){
     else await request('public',{token,answers});
     set(null);
     message('Terima kasih. Jawaban Anda sudah tersimpan.');
+    setDone(true);
   }
-  return <main className="sk sk-public">{form?<AnswerForm form={form} customerView={!staffEntry} onSubmit={submit}/>:<section className="sk-panel sk-msg"><h1>Survei Kepuasan Pelanggan</h1><p>{msg}</p></section>}</main>;
+  const [done,setDone]=useState(false);
+  const reload=()=>{setDone(false);message('');if(staffEntry){request('forms/'+encodeURIComponent(formId)+'/input',{}).then(d=>d.form&&set(d.form)).catch(e=>message(e.message))}else{request('public',{token}).then(s=>Array.isArray(s?.questions)?set(s):message('Form survei tidak tersedia.')).catch(e=>message(e.message))}};
+  return <main className="sk sk-public">{form?<AnswerForm form={form} customerView={!staffEntry} onSubmit={submit}/>:<section className="sk-panel sk-msg"><h1>Survei Kepuasan Pelanggan</h1><p>{msg}</p>{done&&<button className="sk-btn-primary" style={{marginTop:16}} onClick={reload}>Isi lagi (responden lain)</button>}</section>}</main>;
 }

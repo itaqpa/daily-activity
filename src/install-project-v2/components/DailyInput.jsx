@@ -177,23 +177,6 @@ export default function DailyInput({
     saveDayUpdate(nextDay);
   };
 
-  const setAttendanceStatus = (teamId, memberId, status) => {
-    const nextDay = clone(curDay);
-    nextDay.mpStatus = { ...(nextDay.mpStatus || {}) };
-    if (status === 'present') {
-      nextDay.teams = (nextDay.teams || []).map((t) => ({ ...t, members: (t.members || []).filter((id) => id !== memberId) }));
-      const target = nextDay.teams.find((t) => t.teamId === teamId);
-      if (target) target.members.push(memberId);
-      delete nextDay.mpStatus[memberId];
-    } else if (status === 'off') {
-      nextDay.teams = (nextDay.teams || []).map((t) => ({ ...t, members: (t.members || []).filter((id) => id !== memberId) }));
-      nextDay.mpStatus[memberId] = 'off';
-    } else if (status === 'finished') {
-      nextDay.mpStatus[memberId] = 'finished';
-    }
-    saveDayUpdate(nextDay);
-  };
-
   const toggleTeamLine = (teamId, lineId, checked) => {
     const nextDay = clone(curDay);
     const target = (nextDay.teams || []).find((t) => t.teamId === teamId);
@@ -518,16 +501,6 @@ export default function DailyInput({
                               <span>{m.name}</span>
                               <span className="text-[10px] opacity-70 font-normal">{levelOn(project, curDay, m.id)}{m.source === 'External' ? ' · Ext' : ''}</span>
                             </label>
-                            {on && (
-                              <button
-                                type="button"
-                                disabled={isLocked || mpStatus === 'finished'}
-                                onClick={() => setAttendanceStatus(t.teamId, m.id, 'finished')}
-                                className="rounded-full border border-amber-300 px-2 py-0.5 text-[9px] font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-60"
-                              >
-                                {mpStatus === 'finished' ? 'Selesai' : 'Selesai tugas'}
-                              </button>
-                            )}
                           </div>
                         );
                       })}

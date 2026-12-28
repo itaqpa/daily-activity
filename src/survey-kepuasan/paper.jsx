@@ -171,7 +171,7 @@ export function paperBlocks(form) {
 
 const Ck = ({ on }) => <i className={'ck' + (on ? ' on' : '')} role="img" aria-label={on ? 'dipilih' : 'tidak dipilih'} />;
 
-export function PaperForm({ form, values = {}, change }) {
+export function PaperForm({ form, values = answerMap(form), change }) {
   return <div className="sk-paper">{paperBlocks(form).map((b, i) => {
     if (b.h1) return <h1 key={i}>{b.h1}</h1>;
     if (b.h2) return <h2 key={i}>{b.h2}</h2>;
