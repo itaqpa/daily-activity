@@ -1,3 +1,4 @@
+import { isSurveySuperAdmin } from '../survey-kepuasan/access';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -120,7 +121,7 @@ export default function Portal() {
       borderClass: 'border-yellow-100',
       shadowClass: 'shadow-yellow-500/20',
       path: '/survey-kepuasan',
-      hasAccess: user?.jabatan === 'Super Admin' || hasPermission('survey_kepuasan_view')
+      hasAccess: isSurveySuperAdmin(user) || ['survey_kepuasan_dashboard_view','survey_kepuasan_form_view','survey_kepuasan_laporan_view'].some(hasPermission)
     },
     {
       title: 'AQPA Industrial Mapping System',

@@ -1,12 +1,19 @@
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { Router } from 'express';
-import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { randomBytes, randomUUID, randomInt, createHash } from 'node:crypto';
 import { legacyQuestions, cleanQuestions, validateAnswers, withQuestions, FACTORS } from './questions.js';
 import { surveyAccess } from './access.js';
 import { loadSales, syncSales, salesSyncInfo, closePeriod, startAutoCutoff } from './salesSource.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
+const LINK_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const randomLinkCode = () => {
+  let code='';
+  do { code=Array.from({length:4},()=>LINK_CODE_CHARS[randomInt(LINK_CODE_CHARS.length)]).join('') }
+  while(!/[A-Z]/.test(code)||!/[2-9]/.test(code));
+  return code;
+};
 const factors = FACTORS;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 function shortToken(length = 10) {
@@ -80,12 +87,12 @@ function averageAnswers(questions, allResponses) {
   }
   return { v: 2, a: merged };
 }
-async function addResponse(pool, formId, answers, source, questions) {
-  await pool.query('INSERT INTO kepuasan_responses(form_id,answers,source) VALUES($1,$2,$3)', [formId, answers, source]);
-  const { rows } = await pool.query('SELECT answers FROM kepuasan_responses WHERE form_id=$1 ORDER BY id', [formId]);
+async function addResponse(pool, formId, answers, source, questions, db=pool) {
+  await db.query('INSERT INTO kepuasan_responses(form_id,answers,source) VALUES($1,$2,$3)', [formId, answers, source]);
+  const { rows } = await db.query('SELECT answers FROM kepuasan_responses WHERE form_id=$1 ORDER BY id', [formId]);
   const all = rows.map(r => typeof r.answers === 'string' ? JSON.parse(r.answers) : r.answers);
   const averaged = averageAnswers(questions, all);
-  await pool.query('UPDATE kepuasan_forms SET answers=$1,source=$2,submitted_at=now(),response_count=$3 WHERE id=$4', [averaged, source, all.length, formId]);
+  await db.query('UPDATE kepuasan_forms SET answers=$1,source=$2,submitted_at=now(),response_count=$3 WHERE id=$4', [averaged, source, all.length, formId]);
   return all.length;
 }
 export function surveyRoutes(pool) {
@@ -98,38 +105,72 @@ export function surveyRoutes(pool) {
     const {token,answers}=req.body;
     if(typeof token!=='string'|| !/^[A-Za-z0-9 _.\-]{3,100}$/.test(token)) return res.sendStatus(404);
     const digests=[...new Set([hash(token),hash(token.toUpperCase())])];
-    const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE token_hash=ANY($1) AND expires_at>now()',[digests]);
+    const {rows:[f]}=await pool.query('SELECT '+fields+',l.id AS link_id FROM kepuasan_form_links l JOIN kepuasan_forms f ON f.id=l.form_id JOIN kepuasan_templates t ON t.version=f.version WHERE l.token_hash=ANY($1) AND l.expires_at>now() AND l.used_at IS NULL AND l.revoked_at IS NULL',[digests]);
     if(!f) return res.status(410).json({error:'Tautan sudah digunakan, diganti, atau kedaluwarsa.'});
     const form=withQuestions(f);
     if(answers===undefined) return res.json({period:f.period,customer:f.customer,sales:f.sales,items:f.items,version:f.version,questions:form.questions});
     const clean=validateAnswers(form.questions,f.items,answers);
     if(!clean) return res.status(400).json({error:'Periksa kembali kelengkapan jawaban.'});
-    const count=await addResponse(pool,f.id,clean,'Publik',form.questions);
-    return res.json({ok:true,responseCount:count});
+    const client=await pool.connect();
+    try{
+      await client.query('BEGIN');
+      const claimed=await client.query('UPDATE kepuasan_form_links SET used_at=now() WHERE id=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() RETURNING id',[f.link_id]);
+      if(!claimed.rowCount){await client.query('ROLLBACK');return res.status(410).json({error:'Tautan ini sudah digunakan, diganti, atau kedaluwarsa. Minta tautan baru kepada admin.'})}
+      const count=await addResponse(pool,f.id,clean,'Publik',form.questions,client);
+      await client.query('COMMIT');
+      return res.json({ok:true,responseCount:count});
+    }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}
+    finally{client.release()}
   });
   r.use(async(req,res,next)=>{
     if(!req.user?.id) return res.sendStatus(401);
     let access;
-    try{access=await surveyAccess(pool,req.user.id)}catch(e){console.error('survey access:',e.message);return res.status(500).json({error:'Hak akses belum dapat diperiksa. Pastikan migrasi 061 sudah dijalankan.'})}
-    if(!access||!access.can.view) return res.status(403).json({error:'Akun ini tidak memiliki akses Survey Kepuasan.'});
+    try{access=await surveyAccess(pool,req.user.id)}catch(e){console.error('survey access:',e.message);return res.status(500).json({error:'Hak akses belum dapat diperiksa. Pastikan migrasi 070 sudah dijalankan.'})}
+    if(!access||!access.canOpen) return res.status(403).json({error:'Akun ini tidak memiliki akses Survey Kepuasan.'});
     req.surveyUser={name:access.name};
     req.survey=access;
-    req.surveyAdmin=access.can.viewAll;
+    req.surveyAdmin=access.viewAll;
     next();
   });
-  const need=flag=>(req,res,next)=>req.survey.can[flag]?next():res.status(403).json({error:'Anda tidak memiliki hak akses untuk tindakan ini.'});
-  // Nama sales milik pengguna (pemetaan manual atau kecocokan nama akun)
-  async function myNames(req){
-    const names=new Set((await pool.query('SELECT sales FROM kepuasan_demo_owners WHERE user_id=$1',[req.user.id])).rows.map(x=>x.sales));
-    const me=norm(req.surveyUser.name);
-    for(const row of await loadSales(pool))if(norm(row.nama_salesman)===me)names.add(row.nama_salesman);
+  const need=(menu,action)=>(req,res,next)=>req.survey.can[menu]?.[action]?next():res.status(403).json({error:'Anda tidak memiliki hak akses untuk tindakan ini.'});
+  // Nama sales yang boleh dilihat pengguna sesuai lingkup view:
+  // OWN = sales milik sendiri; DIVISION = sales yang dipegang user divisi yang sama; ALL = null (semua).
+  // Pemilik sales: pemetaan manual, atau akun SLS dengan nama yang sama.
+  async function visibleSales(req,scope=req.survey.viewAll?'ALL':req.survey.scope){
+    if(scope==='ALL'&&req.survey.viewAll)return null;
+    const [owners,accounts]=await Promise.all([
+      pool.query('SELECT sales,user_id FROM kepuasan_demo_owners'),
+      pool.query("SELECT u.id,u.name,u.divisi_id FROM users u JOIN divisis d ON d.id=u.divisi_id WHERE d.kode_divisi='SLS'"),
+    ]);
+    const ownerOf=new Map(owners.rows.map(o=>[o.sales,String(o.user_id)]));
+    const byName=new Map(accounts.rows.map(a=>[norm(a.name),a]));
+    const divOf=new Map(accounts.rows.map(a=>[String(a.id),a.divisi_id==null?null:String(a.divisi_id)]));
+    const me=req.survey.userId,myDiv=req.survey.divisiId,division=scope==='DIVISION'&&!!myDiv;
+    const allowed=uid=>!!uid&&(uid===me||(division&&divOf.get(uid)===myDiv));
+    const names=new Set();
+    for(const row of await loadSales(pool)){
+      const n=row.nama_salesman;
+      const uid=ownerOf.get(n)??(byName.get(norm(n))?String(byName.get(norm(n)).id):undefined);
+      if(allowed(uid))names.add(n);
+    }
     return names;
   }
+  // Form boleh disentuh bila salah satu sales-nya terlihat oleh pengguna (atau lingkup ALL / pembuat ALL)
   const canTouchForm=async(req,f)=>{
     if(!f)return false;
     if(req.survey.createAll)return true;
-    const mine=await myNames(req);
-    return String(f.sales||'').split(', ').some(n=>mine.has(n));
+    const vis=await visibleSales(req);
+    if(vis===null)return true;
+    return String(f.sales||'').split(', ').some(n=>vis.has(n));
+  };
+  // Middleware untuk route /forms/:id/...: form harus ada dan terlihat oleh pengguna
+  const formVisible=async(req,res,next)=>{
+    try{
+      const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);
+      if(!g)return res.sendStatus(404);
+      if(!(await canTouchForm(req,g)))return res.sendStatus(403);
+      next();
+    }catch(e){next(e)}
   };
   const sourceError=res=>res.status(502).json({error:'Data SO belum dapat dimuat dari database. Pastikan migrasi 055 sudah dijalankan, lalu coba lagi.'});
   const ensureSettings=pool.query('CREATE TABLE IF NOT EXISTS kepuasan_settings(key text PRIMARY KEY,value text)').catch(e=>console.error('kepuasan_settings:',e.message));
@@ -142,7 +183,7 @@ export function surveyRoutes(pool) {
         loadSales(pool),
         pool.query('SELECT sales,user_id FROM kepuasan_demo_owners'),
         pool.query("SELECT u.id,u.name FROM users u JOIN divisis d ON d.id=u.divisi_id WHERE d.kode_divisi='SLS' ORDER BY u.name"),
-        pool.query('SELECT '+fields+',f.answers,f.source,f.submitted_at,f.expires_at'+tables+'ORDER BY so,period'),
+        pool.query("SELECT "+fields+",f.answers,f.source,f.submitted_at,l.token,l.expires_at,l.used_at AS link_used_at,l.revoked_at AS link_revoked_at,COALESCE(lc.link_total,0)::int AS link_total,COALESCE(lc.link_unsent,0)::int AS link_unsent,COALESCE(lc.link_waiting,0)::int AS link_waiting,COALESCE(lc.link_reminder,0)::int AS link_reminder,COALESCE(lc.link_filled,0)::int AS link_filled,COALESCE(lc.link_inactive,0)::int AS link_inactive FROM kepuasan_forms f JOIN kepuasan_templates t ON t.version=f.version LEFT JOIN LATERAL (SELECT COUNT(*) AS link_total,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at>now() AND message_sent_at IS NULL) AS link_unsent,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at>now() AND message_sent_at IS NOT NULL AND (message_reminder_at IS NULL OR message_reminder_at>now())) AS link_waiting,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at>now() AND message_reminder_at<=now()) AS link_reminder,COUNT(*) FILTER (WHERE used_at IS NOT NULL) AS link_filled,COUNT(*) FILTER (WHERE used_at IS NULL AND (revoked_at IS NOT NULL OR expires_at<=now())) AS link_inactive FROM kepuasan_form_links WHERE form_id=f.id) lc ON true LEFT JOIN LATERAL (SELECT token,expires_at,used_at,revoked_at FROM kepuasan_form_links WHERE form_id=f.id ORDER BY created_at DESC,id DESC LIMIT 1) l ON true ORDER BY f.so,f.period"),
         pool.query("SELECT value FROM kepuasan_settings WHERE key='active_period'"),
         ...(admin?[
           pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC'),
@@ -166,7 +207,8 @@ export function surveyRoutes(pool) {
     const accountMap=new Map(accounts.map(a=>[norm(a.name),String(a.id)]));
     for(const name of salesNames){const id=accountMap.get(norm(name));if(id)autoOwners[name]=id}
     const ownerOf=name=>owners[name]??autoOwners[name];
-    const summary=grouped(admin?master:master.filter(x=>ownerOf(x.nama_salesman)===String(req.user.id)));
+    const vis=admin?null:await visibleSales(req);
+    const summary=grouped(admin?master:master.filter(x=>vis.has(x.nama_salesman)));
     const formMap=new Map(forms.map(f=>[f.customer_no+'/'+f.period,f]));
     for(const row of summary){
       const f=formMap.get(row.customerNo+'/'+row.period);
@@ -175,7 +217,7 @@ export function surveyRoutes(pool) {
     const summaryKeys=admin?null:new Set(summary.map(r=>r.customerNo+'/'+r.period));
     const ownForms=admin?forms:forms.filter(f=>summaryKeys.has(f.customer_no+'/'+f.period));
     const activeTemplate=templates[0]||null;
-    await sendJson(req,res,{admin,can:req.survey.can,activePeriod,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync,cutoffs})});
+    await sendJson(req,res,{admin,can:req.survey.can,scope:req.survey.scope,activePeriod,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync,cutoffs})});
   });
   async function coverageRows(req){
     let f={};try{f=JSON.parse(req.query.f||'{}')}catch{}
@@ -196,11 +238,15 @@ export function surveyRoutes(pool) {
     rows=rows.filter(x=>rowQuarter(x)===period&&sos.get(x.no_so)===(group==='masuk'));
     await sendJson(req,res,{rows:rows.map(x=>({so:x.no_so,tglSo:x.tgl_so,noCustomer:x.no_pelanggan,customer:x.nama_pelanggan,sales:x.nama_salesman,barang:x.deskripsi_barang,jenis:x.category_produk||'Lainnya',tgl:x.terkirim?x.tgl_pengiriman:x.tgl_estimasi,terkirim:x.terkirim,invoice:x.no_invoice,tglInvoice:x.tgl_invoice,period:x.period}))});
   });
-  r.get('/master/rows',async(req,res)=>{
+  r.get('/master/rows',need('data_survey','view'),async(req,res)=>{
     if(!req.surveyAdmin)return res.sendStatus(403);
-    try{await sendJson(req,res,{rows:await loadSales(pool)})}catch(e){console.error('survey sales source:',e.message);sourceError(res)}
+    try{const vis=await visibleSales(req,req.survey.dataSurveyScope),rows=await loadSales(pool);await sendJson(req,res,{rows:vis?rows.filter(x=>vis.has(x.nama_salesman)):rows})}catch(e){console.error('survey sales source:',e.message);sourceError(res)}
   });
-  r.post('/owners',need('edit'),async(req,res)=>{
+  r.delete('/forms/:id/links/:linkId',need('form','delete'),formVisible,async(req,res)=>{
+    const result=await pool.query('UPDATE kepuasan_form_links SET revoked_at=now() WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id',[req.params.linkId,req.params.id]);
+    res.sendStatus(result.rowCount?200:404);
+  });
+  r.post('/owners',need('data_survey','edit'),async(req,res)=>{
     let names;
     try{names=new Set((await loadSales(pool)).map(x=>x.nama_salesman))}catch(e){return sourceError(res)}
     if(!names.has(req.body.sales))return res.sendStatus(400);
@@ -208,10 +254,10 @@ export function surveyRoutes(pool) {
     const result=await pool.query("INSERT INTO kepuasan_demo_owners(sales,user_id) SELECT $1,u.id FROM users u JOIN divisis d ON d.id=u.divisi_id WHERE u.id=$2 AND d.kode_divisi='SLS' ON CONFLICT(sales) DO UPDATE SET user_id=excluded.user_id",[req.body.sales,req.body.id]);
     res.sendStatus(result.rowCount?200:400);
   });
-  r.post('/sales/sync',need('edit'),async(req,res)=>{
+  r.post('/sales/sync',need('data_survey','import'),async(req,res)=>{
     try{res.json({rows:await syncSales(pool)})}catch(e){console.error('survey sales sync:',e.message);res.status(502).json({error:'Sinkronisasi dari Akurasi gagal: '+e.message})}
   });
-  r.post('/active-period',need('edit'),async(req,res)=>{
+  r.post('/active-period',need('data_survey','edit'),async(req,res)=>{
     const period=req.body.period;
     if(period!==null&&(typeof period!=='string'||!/^\d{4} T[1-4]$/.test(period)))return res.sendStatus(400);
     await ensureSettings;
@@ -219,7 +265,7 @@ export function surveyRoutes(pool) {
     else await pool.query("INSERT INTO kepuasan_settings(key,value) VALUES('active_period',$1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[period]);
     res.json({activePeriod:period});
   });
-  r.post('/cutoff',need('edit'),async(req,res)=>{
+  r.post('/cutoff',need('data_survey','edit'),async(req,res)=>{
     const period=req.body.period;
     if(typeof period!=='string'||!/^\d{4} T[1-4]$/.test(period))return res.sendStatus(400);
     const now=new Date(),current=now.getFullYear()*10+Math.ceil((now.getMonth()+1)/3),[y,q]=period.split(' T').map(Number);
@@ -229,14 +275,14 @@ export function surveyRoutes(pool) {
     if(!result)return res.status(409).json({error:'Belum ada pengiriman baru yang perlu ditutup.'});
     res.json(result);
   });
-  r.post('/templates',need('edit'),async(req,res)=>{
+  r.post('/templates',need('master_pertanyaan','edit'),async(req,res)=>{
     const questions=cleanQuestions(req.body.questions);
     if(!questions)return res.status(400).json({error:'Pertanyaan belum valid. Periksa judul, skala, dan pilihan.'});
     const aspects=questions.filter(q=>q.type==='scale'&&q.csi&&!q.perItem).map(q=>q.title);
     const {rows:[v]}=await pool.query('INSERT INTO kepuasan_templates(aspects,questions,version) VALUES ($1,$2,nextval(pg_get_serial_sequence(\'kepuasan_templates\',\'version\'))+1) RETURNING version',[JSON.stringify(aspects),JSON.stringify(questions)]);
     res.json(v);
   });
-  r.post('/forms',need('create'),async(req,res)=>{
+  r.post('/forms',need('form','create'),async(req,res)=>{
     let sales;
     try{sales=await loadSales(pool)}catch(e){console.error('survey sales source:',e.message);return sourceError(res)}
     const f=grouped(sales).find(x=>x.customerNo===req.body.customerNo&&x.period===req.body.period);
@@ -246,44 +292,70 @@ export function surveyRoutes(pool) {
     const {rows:[g]}=await pool.query('SELECT id FROM kepuasan_forms WHERE customer_no=$1 AND period=$2',[f.customerNo,f.period]);
     res.json({ok:true,id:g?.id});
   });
-  r.post('/forms/:id/items',need('create'),async(req,res)=>{
+  r.post('/forms/:id/items',need('form','edit'),async(req,res)=>{
     {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!g)return res.sendStatus(404);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
     const items=cleanItems(req.body.items);
     if(!items.length)return res.status(400).json({error:'Minimal satu produk.'});
     const result=await pool.query('UPDATE kepuasan_forms SET items=$1 WHERE id=$2 AND answers IS NULL',[JSON.stringify(items),req.params.id]);
     res.sendStatus(result.rowCount?200:409);
   });
-  r.post('/forms/:id/link',need('create'),async(req,res)=>{
+  r.post('/forms/:id/link',need('form','create'),async(req,res)=>{
     const {rows:[g]}=await pool.query('SELECT sales,customer_no,period FROM kepuasan_forms WHERE id=$1',[req.params.id]);
     if(!g)return res.sendStatus(404);
     if(!(await canTouchForm(req,g)))return res.sendStatus(403);
-    // Format tautan: NO.CSR-KODEPERIODE, mis. CSR-029-BSSR-264 (26 = tahun 2026, 4 = triwulan 4)
-    const token=String(g.customer_no).trim().toUpperCase()+'-'+String(g.period).slice(2,4)+String(g.period).slice(-1);
-    const result=await pool.query("UPDATE kepuasan_forms SET token_hash=$1,token=$3,expires_at=now()+interval '30 days' WHERE id=$2",[hash(token),req.params.id,token]);
-    if(!result.rowCount)return res.sendStatus(409);
-    res.json({token});
+    for(let attempt=0;attempt<30;attempt++){
+      const code=randomLinkCode();
+      const token=String(g.customer_no).trim().toUpperCase()+'-'+String(g.period).slice(2,4)+String(g.period).slice(-1)+'-'+code;
+      const client=await pool.connect();
+      try{
+        await client.query('BEGIN');
+        await client.query("INSERT INTO kepuasan_form_links(form_id,token_hash,token,link_code,expires_at,created_by) VALUES($1,$2,$3,$4,now()+interval '30 days',$5)",[req.params.id,hash(token),token,code,req.user.id]);
+        await client.query('COMMIT');
+        return res.json({token,code,expiresInDays:30});
+      }catch(e){await client.query('ROLLBACK').catch(()=>{});if(e.code!=='23505')throw e}
+      finally{client.release()}
+    }
+    return res.status(503).json({error:'Nomor link belum berhasil dibuat. Coba lagi.'});
   });
-  r.post('/forms/:id/token',need('create'),async(req,res)=>{
+  r.post('/forms/:id/token',need('form','create'),async(req,res)=>{
     {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
-    const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_forms WHERE id=$1 AND token IS NOT NULL AND expires_at>now()',[req.params.id]);
+    const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_form_links WHERE form_id=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC,id DESC LIMIT 1',[req.params.id]);
     res.json({token:f?.token||null});
   });
-  r.get('/forms/:id/input',need('create'),async(req,res)=>{
-    const {rows:[f]}=await pool.query('SELECT '+fields+', CASE WHEN f.expires_at>now() THEN f.token END AS token'+tables+'WHERE f.id=$1',[req.params.id]);
+  r.get('/forms/:id/links',formVisible,async(req,res)=>{
+    const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);
+    if(!g)return res.sendStatus(404);
+    if(!req.surveyAdmin&&!(await canTouchForm(req,g)))return res.sendStatus(403);
+    const {rows}=await pool.query("SELECT id,token,link_code,created_at,expires_at,used_at,revoked_at,message_sent_at,message_reminder_at,message_phone,CASE WHEN used_at IS NOT NULL THEN 'used' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=now() THEN 'expired' ELSE 'active' END AS status FROM kepuasan_form_links WHERE form_id=$1 ORDER BY created_at DESC,id DESC",[req.params.id]);
+    res.json({links:rows});
+  });
+  r.post('/forms/:id/links/:linkId/message-sent',need('form','edit'),formVisible,async(req,res)=>{
+    const {rows:[form]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);
+    if(!form)return res.sendStatus(404);
+    if(!(await canTouchForm(req,form)))return res.sendStatus(403);
+    const digits=String(req.body?.phone||'').replace(/\D/g,'');
+    if(digits&&(digits.length<9||digits.length>15))return res.status(400).json({error:'Nomor WhatsApp tidak valid.'});
+    const phone=digits?digits.replace(/^0/,'62'):null;
+    const {rows:[link]}=await pool.query("UPDATE kepuasan_form_links SET message_sent_at=now(),message_reminder_at=now()+interval '7 days',message_phone=COALESCE($3,message_phone) WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() RETURNING id,message_sent_at,message_reminder_at,message_phone",[req.params.linkId,req.params.id,phone]);
+    if(!link)return res.status(409).json({error:'Link sudah tidak aktif. Pengingat tidak dapat dijadwalkan.'});
+    res.json({ok:true,...link});
+  });
+  r.get('/forms/:id/input',need('form','create'),async(req,res)=>{
+    const {rows:[f]}=await pool.query('SELECT '+fields+',l.token,l.expires_at'+tables+'LEFT JOIN LATERAL (SELECT token,expires_at FROM kepuasan_form_links WHERE form_id=f.id AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC,id DESC LIMIT 1) l ON true WHERE f.id=$1',[req.params.id]);
     if(!f)return res.sendStatus(404);
     if(!(await canTouchForm(req,f)))return res.sendStatus(403);
     if(f.token)return res.json({token:f.token});
     const {period,customer,sales,items,version,questions}=withQuestions(f);
     res.json({form:{period,customer,sales,items,version,questions}});
   });
-  r.get('/forms/:id/responses',async(req,res)=>{
+  r.get('/forms/:id/responses',formVisible,async(req,res)=>{
     const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);
     if(!f)return res.sendStatus(404);
     if(!req.surveyAdmin&&!(await canTouchForm(req,f)))return res.sendStatus(403);
     const {rows}=await pool.query('SELECT id,answers,source,submitted_at FROM kepuasan_responses WHERE form_id=$1 ORDER BY id',[req.params.id]);
     res.json({responses:rows,questions:withQuestions(f).questions,items:f.items});
   });
-  r.post('/forms/:id/manual',need('create'),async(req,res)=>{
+  r.post('/forms/:id/manual',need('form','create'),async(req,res)=>{
     const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);
     const form=withQuestions(f),clean=f&&validateAnswers(form.questions,f.items,req.body.answers);
     if(!clean)return res.sendStatus(400);
