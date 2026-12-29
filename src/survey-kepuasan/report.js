@@ -10,7 +10,7 @@ const add=(m,k,v)=>{if(v==null)return;const g=m.get(k)||[];g.push(v);m.set(k,g)}
 const rows=m=>[...m].map(([name,v])=>({name,v:avg(v),n:v.length}));
 // Analisis laporan: nilai produk/aspek dinormalkan ke skala 5.
 export function analyze(forms,previous=[]){
-  const done=forms.filter(f=>f.answers),prod=bucket(),asp=bucket(),tot=[],fak=new Map(),tl=[],det=[],who={prod:new Map,asp:new Map,fak:new Map};
+  const done=forms.filter(f=>f.answers),prod=bucket(),asp=bucket(),tot=[],pv=[],av=[],fak=new Map(),tl=[],det=[],who={prod:new Map,asp:new Map,fak:new Map};
   const mark=(k,name,item)=>{const m=who[k];if(!m.has(name))m.set(name,[]);m.get(name).push(item)};
   for(const f of done){
     const map=toMap(f.answers),qs=(f.questions||[]).filter(q=>q.type!=='section'),low=[],words=[];
@@ -20,7 +20,7 @@ export function analyze(forms,previous=[]){
         ratings(q,v,f.items).forEach((r,i)=>{
           if(r.raw==='TT'||r.score==null)return;
           const val=r.score*5;
-          if(q.perItem&&q.csi){add(prod,itemName(f.items[i])??q.title,val);mark('prod',itemName(f.items[i])??q.title,{customer:f.customer,sales:f.sales,ans:String(r.raw)})}else if(q.csi){add(asp,q.title,val);mark('asp',q.title,{customer:f.customer,sales:f.sales,ans:String(r.raw)})}else tot.push(val);
+          if(q.perItem&&q.csi){pv.push(val);add(prod,itemName(f.items[i])??q.title,val);mark('prod',itemName(f.items[i])??q.title,{customer:f.customer,sales:f.sales,ans:String(r.raw)})}else if(q.csi){av.push(val);add(asp,q.title,val);mark('asp',q.title,{customer:f.customer,sales:f.sales,ans:String(r.raw)})}else tot.push(val);
           if(r.score<=LOW)low.push((q.perItem?itemName(f.items[i])??q.title:q.title)+' ('+r.raw+')');
         });
       }else if(q.type==='choice'&&q.mode==='multi')for(const o of Array.isArray(v)?v:[]){fak.set(o,(fak.get(o)||0)+1);mark('fak',o,{customer:f.customer,sales:f.sales,ans:'Memilih faktor ini'})}
@@ -31,7 +31,7 @@ export function analyze(forms,previous=[]){
     det.push({customer:f.customer,sales:f.sales,csi:csi(f),total:avg(qs.filter(q=>isRated(q)&&!q.csi&&!q.perItem).flatMap(q=>ratings(q,map[q.id],f.items).map(r=>r.score==null?null:r.score*5))),rec,comment});
   }
   tl.sort((a,b)=>(a.csi??0)-(b.csi??0));
-  const r={n:done.length,sent:forms.length,cust:new Set(done.map(f=>f.customer)).size,csi:meanCsi(done),prev:previous.some(f=>f.answers)?meanCsi(previous.filter(f=>f.answers)):null,nps:nps(done),tot:avg(tot),prod:rows(prod),asp:rows(asp),fak:[...fak].map(([name,n])=>({name,n})).sort((a,b)=>b.n-a.n),tl,det};
+  const r={n:done.length,sent:forms.length,cust:new Set(done.map(f=>f.customer)).size,csi:meanCsi(done),prev:previous.some(f=>f.answers)?meanCsi(previous.filter(f=>f.answers)):null,nps:nps(done),tot:avg(tot),pv,av,prod:rows(prod),asp:rows(asp),fak:[...fak].map(([name,n])=>({name,n})).sort((a,b)=>b.n-a.n),tl,det};
   r.sl=[...new Set(forms.map(f=>f.sales))].sort((a,b)=>String(a).localeCompare(b,'id')).map(name=>{const g=done.filter(f=>f.sales===name);return{name,sent:forms.filter(f=>f.sales===name).length,cust:new Set(g.map(f=>f.customer)).size,csi:meanCsi(g),nps:nps(g)}});
   const by=[...r.asp].sort((a,b)=>b.v-a.v),T=[];
   if(r.n){

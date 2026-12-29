@@ -4,6 +4,11 @@ import { ratings, LOW, periodLabel, itemName, toMap } from './scoring';
 import { PaperForm } from './paper';
 import './survey.css';
 
+export async function removeRequest(path) {
+  const res=await fetch(apiUrl('survey-kepuasan/'+path),{method:'DELETE'});
+  if(!res.ok)throw new Error(({401:'Sesi berakhir. Masuk kembali melalui portal.',403:'Anda tidak memiliki hak untuk mencabut link ini.',404:'Link tidak ditemukan.'}[res.status]) || 'Link belum dapat dicabut ('+res.status+').');
+  return true;
+}
 export async function request(path, body) {
   const res=await fetch(apiUrl('survey-kepuasan/'+path),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result=await res.json().catch(()=>null);
@@ -17,43 +22,55 @@ const tone=(q,v)=>{
   if(q.type==='nps')return v<7?'#bf6444':v<9?'#b08a3e':'#2a7a70';
   const r=Number(v)/q.max;return r<=.41?'#bf6444':r<=.61?'#b08a3e':'#2a7a70';
 };
-function Dots({q,value,onChange,name,label}){
+function Dots({q,value,onChange,name,label,disabled=false}){
   const vals=q.type==='nps'?Array.from({length:11},(_,i)=>String(i)):Array.from({length:q.max-q.min+1},(_,i)=>String(q.min+i));
   if(q.tt)vals.push('TT');
   const num=value!==''&&value!=='TT'?Number(value):null;
+  if(disabled){
+    const tt=q.tt,numericCount=vals.length-(tt?1:0),width=q.type==='nps'?800:numericCount*31+(tt?48:0),left=15,right=left+(numericCount-1)*31,step=numericCount>1?(right-left)/(numericCount-1):0,selected=num==null?-1:vals.slice(0,numericCount).findIndex(v=>Number(v)===num),active=num==null?'#2a7a70':tone(q,num),ttX=numericCount*31+8;
+    return <div className="p qf2-static-dots" role="img" aria-label={label+': '+(value||'belum diisi')}><svg width={width} height="38" viewBox={'0 0 '+width+' 38'} preserveAspectRatio="xMinYMid meet" aria-hidden="true">
+      {numericCount>1&&<><line x1={left} y1="19" x2={right} y2="19" stroke="#d7e2de" strokeWidth="3"/>{selected>0&&<line x1={left} y1="19" x2={left+selected*step} y2="19" stroke={active} strokeWidth="3"/>}</>}
+      {vals.slice(0,numericCount).map((v,i)=>{const x=left+i*step,on=i===selected,fill=selected>=0&&i<=selected;return <g key={v}>
+        {on&&<circle cx={x} cy="19" r="14" fill="#fff" stroke={active} strokeWidth="1.5"/>}
+        <circle cx={x} cy="19" r="11.5" fill={fill?active:'#fff'} stroke={fill?active:'#b9c9c4'} strokeWidth="1.5"/>
+        <text x={x} y="19" textAnchor="middle" dominantBaseline="central" fill={fill?'#fff':'#5d706c'} fontFamily="Plus Jakarta Sans, Arial, sans-serif" fontSize="12" fontWeight="600">{v}</text>
+      </g>})}
+      {tt&&<g><rect x={ttX} y="7" width="28" height="24" rx="12" fill={value==='TT'?'#73857f':'#fff'} stroke="#b9c9c4" strokeWidth="1.5"/><text x={ttX+14} y="19" textAnchor="middle" dominantBaseline="central" fill={value==='TT'?'#fff':'#5d706c'} fontFamily="Plus Jakarta Sans, Arial, sans-serif" fontSize="11" fontWeight="600">TT</text></g>}
+    </svg></div>;
+  }
   return <div className="p" role="radiogroup" aria-label={label} style={{'--c':num!=null?tone(q,num):'#2a7a70'}}>{vals.map((v,i)=>{
     const on=value===v,fill=num!=null&&v!=='TT'&&Number(v)<=num;
     const title=i===0?q.minLabel:v===String(q.max)||(q.type==='nps'&&v==='10')?q.maxLabel:undefined;
-    return <label key={v} title={title||undefined} className={(v==='TT'?'tt':'')+(fill?' f':'')+(on?' s':'')}><input type="radio" name={name} checked={on} onChange={()=>onChange(v)}/><b>{v}</b></label>})}</div>;
+    return <label key={v} title={title||undefined} className={(v==='TT'?'tt':'')+(fill?' f':'')+(on?' s':'')}><input type="radio" name={name} checked={on} disabled={disabled} onChange={()=>onChange?.(v)}/><b>{v}</b></label>})}</div>;
 }
-function Chips({options,value,onChange,multi,max,name,tt}){
+function Chips({options,value,onChange,multi,max,name,tt,disabled=false}){
   const list=[...options,...(tt?['TT']:[])];
   return <div className="chips">{list.map(o=>{const on=multi?value.includes(o):value===o;
-    return <label key={o}><input type={multi?'checkbox':'radio'} name={name} checked={on} disabled={multi&&!on&&value.length>=max} onChange={e=>onChange(multi?(e.target.checked?[...value,o]:value.filter(x=>x!==o)):o)}/><span>{o==='TT'?'TT · Tidak tahu':o}</span></label>})}</div>;
+    return <label key={o}><input type={multi?'checkbox':'radio'} name={name} checked={on} disabled={disabled||(multi&&!on&&value.length>=max)} onChange={e=>onChange?.(multi?(e.target.checked?[...value,o]:value.filter(x=>x!==o)):o)}/><span>{o==='TT'?'TT · Tidak tahu':o}</span></label>})}</div>;
 }
-function Field({q,items,value,onChange,miss,box,compact,solo}){
-  const set=(i,v)=>onChange(value.map((x,j)=>j===i?v:x));
+function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
+  const set=(i,v)=>onChange?.(value.map((x,j)=>j===i?v:x));
   const rated=q.type==='scale'||q.type==='desc';
   const spread=q.type==='nps'||(q.type==='scale'&&q.max-q.min>=6);
   const dots=q.type==='scale'?q.max-q.min+1+(q.tt?1:0):0;
   const ends=(q.minLabel||q.maxLabel)&&<div className="ends" style={box&&!spread&&dots?{width:dots*31+'px'}:undefined}><span>{q.minLabel}</span><span>{q.maxLabel}</span></div>;
   const body=(v,on,name,label)=>q.type==='desc'
-    ? <Chips options={q.options.map(o=>o.label)} tt={q.tt} value={v} onChange={on} name={name}/>
-    : <Dots q={q} value={v} onChange={on} name={name} label={label}/>;
+    ? <Chips options={q.options.map(o=>o.label)} tt={q.tt} value={v} onChange={on} name={name} disabled={readOnly}/>
+    : <Dots q={q} value={v} onChange={on} name={name} label={label} disabled={readOnly}/>;
   if(rated&&q.perItem)return <>
     {q.help&&<div className="qf2-sub"><small>{q.help}</small></div>}
     {items.map((it0,i)=>{const it=itemName(it0);return <fieldset key={it0} data-k={q.id+':'+i} className={(miss.has(q.id+':'+i)?'miss ':'')+(spread||q.type==='desc'?'stack':'')}><div className="q">{it}</div>{body(value[i],v=>set(i,v),q.id+i,it)}{spread&&ends}</fieldset>})}</>;
-  const label=compact||solo?null:<div className="q">{q.title}{q.help&&<small>{q.help}</small>}</div>;
+  const label=solo||compact&&!readOnly?null:<div className="q">{q.title}{q.help&&<small>{q.help}</small>}</div>;
   const blk=box&&rated&&!spread&&q.type==='scale';
   const cls=(miss.has(q.id)?'miss ':'')+(blk?'blk ':(spread||q.type!=='scale')?'stack ':'')+(q.type==='nps'?'nps ':'');
   let ctl;
   if(rated)ctl=<>{body(value,onChange,q.id,q.title)}{(spread||box)&&ends}</>;
   else if(q.type==='nps')ctl=<><Dots q={q} value={value} onChange={onChange} name={q.id} label={q.title}/><div className="ends"><span>{q.minLabel||'Tidak mungkin'}</span><span>{q.maxLabel||'Sangat mungkin'}</span></div></>;
   else if(q.type==='choice'){
-    if(q.mode==='dropdown')ctl=<select aria-label={q.title} value={value} onChange={e=>onChange(e.target.value)}><option value="">{compact?q.title:'Pilih…'}</option>{q.options.map(o=><option key={o}>{o}</option>)}</select>;
-    else ctl=<Chips options={q.options} multi={q.mode==='multi'} max={q.max} value={value} onChange={onChange} name={q.id}/>;
-  }else if(q.type==='long')ctl=<textarea aria-label={q.title} maxLength={2000} value={value} onChange={e=>onChange(e.target.value)}/>;
-  else ctl=<input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} value={value} onChange={e=>onChange(e.target.value)}/>;
+    if(q.mode==='dropdown')ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<select aria-label={q.title} value={value} onChange={e=>onChange?.(e.target.value)}><option value="">{compact?q.title:'Pilih…'}</option>{q.options.map(o=><option key={o}>{o}</option>)}</select>;
+    else ctl=<Chips options={q.options} multi={q.mode==='multi'} max={q.max} value={value} onChange={onChange} name={q.id} disabled={readOnly}/>;
+  }else if(q.type==='long')ctl=readOnly?<div className="qf2-static-input qf2-static-long">{value||'—'}</div>:<textarea aria-label={q.title} maxLength={2000} value={value} onChange={e=>onChange?.(e.target.value)}/>;
+  else ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} value={value} onChange={e=>onChange?.(e.target.value)}/>;
   return <fieldset data-k={q.id} className={cls}>{label}{q.type==='choice'&&q.mode==='multi'&&!solo&&<small className="hint">Pilih maksimal {q.max}</small>}{ctl}</fieldset>;
 }
 function Gasket({done,total}){
@@ -111,7 +128,7 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
         const cls=(box?'sum full':g.list.some(q=>q.type==='nps')?'full':'')+(size>=8&&!box?' tall':'')+(compact?' idg':'');
         return <section key={g.head?.id||'x'+i} className={cls}>
         {g.head&&!box&&<><h2>{g.head.title}</h2>{g.head.help&&<p className="sub">{g.head.help}</p>}</>}
-        <div className="body">{g.list.map(q=><Field key={q.id} q={q} items={items} value={a[q.id]} onChange={v=>change(q.id,v)} miss={miss} box={box} compact={compact} solo={solo}/>)}</div></section>})}</div>
+        <div className="body">{g.list.map(q=><Field key={q.id} q={q} items={items} value={a[q.id]} onChange={v=>change(q.id,v)} miss={miss} box={box} compact={compact} solo={solo} readOnly={readOnly}/>)}</div></section>})}</div>
       {!readOnly&&<div className="end"><p id="err" role="alert">{error}</p>{onCancel&&<button type="button" className="back" onClick={onCancel}>Kembali</button>}<button id="go" disabled={busy}>{busy?'Mengirim…':'Kirim jawaban'}</button></div>}
     </form></div>;
 }
@@ -153,6 +170,5 @@ export function PublicSurvey(){
     setDone(true);
   }
   const [done,setDone]=useState(false);
-  const reload=()=>{setDone(false);message('');if(staffEntry){request('forms/'+encodeURIComponent(formId)+'/input',{}).then(d=>d.form&&set(d.form)).catch(e=>message(e.message))}else{request('public',{token}).then(s=>Array.isArray(s?.questions)?set(s):message('Form survei tidak tersedia.')).catch(e=>message(e.message))}};
-  return <main className="sk sk-public">{form?<AnswerForm form={form} customerView={!staffEntry} onSubmit={submit}/>:<section className="sk-panel sk-msg"><h1>Survei Kepuasan Pelanggan</h1><p>{msg}</p>{done&&<button className="sk-btn-primary" style={{marginTop:16}} onClick={reload}>Isi lagi (responden lain)</button>}</section>}</main>;
+  return <main className="sk sk-public">{form?<AnswerForm form={form} customerView={!staffEntry} onSubmit={submit}/>:<section className="sk-panel sk-msg"><h1>Survei Kepuasan Pelanggan</h1><p>{msg}</p>{done&&<p className="sk-one-time-note">Tautan ini hanya dapat digunakan untuk satu jawaban. Minta tautan baru kepada admin jika ada responden lain.</p>}</section>}</main>;
 }
