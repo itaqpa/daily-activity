@@ -60,17 +60,17 @@ function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
   if(rated&&q.perItem)return <>
     {q.help&&<div className="qf2-sub"><small>{q.help}</small></div>}
     {items.map((it0,i)=>{const it=itemName(it0);return <fieldset key={it0} data-k={q.id+':'+i} className={(miss.has(q.id+':'+i)?'miss ':'')+(spread||q.type==='desc'?'stack':'')}><div className="q">{it}</div>{body(value[i],v=>set(i,v),q.id+i,it)}{spread&&ends}</fieldset>})}</>;
-  const label=compact||solo?null:<div className="q">{q.title}{q.help&&<small>{q.help}</small>}</div>;
+  const label=solo||compact&&!readOnly?null:<div className="q">{q.title}{q.help&&<small>{q.help}</small>}</div>;
   const blk=box&&rated&&!spread&&q.type==='scale';
   const cls=(miss.has(q.id)?'miss ':'')+(blk?'blk ':(spread||q.type!=='scale')?'stack ':'')+(q.type==='nps'?'nps ':'');
   let ctl;
   if(rated)ctl=<>{body(value,onChange,q.id,q.title)}{(spread||box)&&ends}</>;
   else if(q.type==='nps')ctl=<><Dots q={q} value={value} onChange={onChange} name={q.id} label={q.title}/><div className="ends"><span>{q.minLabel||'Tidak mungkin'}</span><span>{q.maxLabel||'Sangat mungkin'}</span></div></>;
   else if(q.type==='choice'){
-    if(q.mode==='dropdown')ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||q.title}</div>:<select aria-label={q.title} value={value} onChange={e=>onChange?.(e.target.value)}><option value="">{compact?q.title:'Pilih…'}</option>{q.options.map(o=><option key={o}>{o}</option>)}</select>;
+    if(q.mode==='dropdown')ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<select aria-label={q.title} value={value} onChange={e=>onChange?.(e.target.value)}><option value="">{compact?q.title:'Pilih…'}</option>{q.options.map(o=><option key={o}>{o}</option>)}</select>;
     else ctl=<Chips options={q.options} multi={q.mode==='multi'} max={q.max} value={value} onChange={onChange} name={q.id} disabled={readOnly}/>;
   }else if(q.type==='long')ctl=readOnly?<div className="qf2-static-input qf2-static-long">{value||'—'}</div>:<textarea aria-label={q.title} maxLength={2000} value={value} onChange={e=>onChange?.(e.target.value)}/>;
-  else ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||q.title}</div>:<input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} value={value} onChange={e=>onChange?.(e.target.value)}/>;
+  else ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} value={value} onChange={e=>onChange?.(e.target.value)}/>;
   return <fieldset data-k={q.id} className={cls}>{label}{q.type==='choice'&&q.mode==='multi'&&!solo&&<small className="hint">Pilih maksimal {q.max}</small>}{ctl}</fieldset>;
 }
 function Gasket({done,total}){

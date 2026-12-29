@@ -323,7 +323,7 @@
 .sk-thx-formshot .qf2 .chips input:disabled:not(:checked)+span {opacity:.72}
 .qf2 .chips input:focus-visible+span {outline:2.5px solid var(--t);outline-offset:2px}
 .qf2-static-input {display:flex;align-items:center;min-width:0;min-height:40px;padding:8px 11px;border:1px solid #c5d3ce;border-radius:10px;background:#fff;color:#1c3230;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
-.qf2-static-input:not(.qf2-static-long) {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qf2-static-input:not(.qf2-static-long) {height:auto;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .qf2-static-long {min-height:84px;align-items:flex-start;white-space:pre-wrap}
 .sk .qf2 input.x,.sk .qf2 select,.sk .qf2 textarea {width:100%;font-size:14px;color:#1c3230;border:1px solid #c5d3ce;border-radius:10px;background:#fff;padding:8px 11px;min-height:40px}
 .sk .qf2 textarea {min-height:84px;resize:vertical;display:block}
