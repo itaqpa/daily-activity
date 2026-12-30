@@ -10,6 +10,7 @@ import {
 } from '../utils/reportModels';
 
 export default function DataImportExportView({
+  canPlan = false,
   dark,
   project,
   days,
@@ -19,6 +20,7 @@ export default function DataImportExportView({
 }) {
   const [imp, setImp] = useState(null);
   const [busy, setBusy] = useState(false);
+  const canImportPlan = canPlan && !project?.planLocked && ['registered', 'planned'].includes(project?.status);
 
   const handleFile = async (e) => {
     const file = e.target.files?.[0];
@@ -28,7 +30,7 @@ export default function DataImportExportView({
       const sheets = await readXlsxFile(file);
       const res = parseDataWorkbook(sheets, project);
       const on = {};
-      Object.keys(res.sec).forEach((k) => { on[k] = true; });
+      Object.keys(res.sec).forEach((k) => { on[k] = k !== 'plan' || canImportPlan; });
       setImp({ name: file.name, res, on });
     } catch (err) {
       setImp({ err: 'File tidak dapat dibaca: ' + (err?.message || err) });
@@ -42,15 +44,20 @@ export default function DataImportExportView({
     setBusy(true);
     try {
       const { nextP, nextD, updatedDays } = applyImport(project, days, imp.res, imp.on, master);
-      if (nextP.status === 'registered' && nextP.lines.length && bobotOk(sumBobot(nextP.lines))) {
+      const planEdit = Boolean(imp.on.plan && imp.res.sec.plan);
+      if (planEdit && nextP.status === 'registered' && nextP.lines.length && bobotOk(sumBobot(nextP.lines))) {
         nextP.status = 'planned';
       }
       const resP = await fetch(`/api/install-project-v2/projects/${encodeURIComponent(nextP.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextP)
+        body: JSON.stringify({ ...nextP, planEdit })
       });
-      if (resP.ok) onUpdateProject(nextP);
+      if (!resP.ok) {
+        const data = await resP.json().catch(() => ({}));
+        throw new Error(data.error || 'Gagal menerapkan impor');
+      }
+      onUpdateProject(nextP);
       for (const dt of updatedDays) {
         if (nextD[dt]) await onSaveDay(nextP.id, dt, nextD[dt], nextP);
       }
@@ -137,10 +144,11 @@ export default function DataImportExportView({
                   <input
                     type="checkbox"
                     checked={checked}
+                    disabled={k === 'plan' && !canImportPlan}
                     onChange={(e) => setImp((prev) => ({ ...prev, on: { ...prev.on, [k]: e.target.checked } }))}
                   />
                   <span>{imp.res.sec[k].label}</span>
-                  <small>{imp.res.sec[k].count} baris</small>
+                  <small>{k === 'plan' && !canImportPlan ? 'terkunci / tanpa izin' : `${imp.res.sec[k].count} baris`}</small>
                 </label>
               );
             })}

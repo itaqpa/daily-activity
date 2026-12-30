@@ -361,6 +361,7 @@ export default function ProjectDetailView({
     if (!ok) return;
     const nextDays = { ...(days || {}), [date]: nextDay };
     const shouldRun =
+      project.planLocked &&
       (project.status === 'planned' || project.status === 'registered') &&
       date <= todayStr() &&
       (nextDay.savedAt || Object.values(nextDay.prog || {}).some((v) => num(v) > 0));
@@ -417,11 +418,13 @@ export default function ProjectDetailView({
   const inputCls = dark ? 'bg-slate-950/80 border-slate-700/80 text-slate-100 focus:border-cyan-400' : 'bg-white border-slate-300 text-slate-900 focus:border-sky-500';
 
   const isRegisteredOnly = project.status === 'registered';
+  // Pelaksanaan baru boleh dimulai setelah Plan Awal dikunci
+  const isWaitingPlanLock = isRegisteredOnly || (project.status === 'planned' && !project.planLocked);
   const SUB_TABS = [
     { key: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard, locked: false },
     { key: 'plan', label: 'Plan Awal', icon: CalendarRange, locked: false },
     { key: 'manpower', label: 'Manpower', icon: Users, locked: false },
-    { key: 'harian', label: 'Input Harian', icon: ClipboardCheck, locked: isRegisteredOnly },
+    { key: 'harian', label: 'Input Harian', icon: ClipboardCheck, locked: isWaitingPlanLock },
     { key: 'biaya', label: 'Biaya', icon: Wallet, locked: isRegisteredOnly },
     { key: 'kurva', label: 'Kurva S', icon: TrendingUp, locked: isRegisteredOnly },
     { key: 'laporan', label: 'Laporan', icon: FileText, locked: isRegisteredOnly },
@@ -480,18 +483,22 @@ export default function ProjectDetailView({
         </div>
       </div>
 
-      {isRegisteredOnly && tab !== 'plan' && (
+      {isWaitingPlanLock && tab !== 'plan' && (
         <div className="warnbox flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-xs">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>Project ini masih berstatus <b>Registered</b>. Lengkapi dan kunci <b>Plan Awal</b> terlebih dahulu sebelum memulai pelaksanaan harian.</span>
+            <span>
+              {perms.canPlan
+                ? <><b>Plan Awal</b> belum dikunci. Lengkapi dan kunci terlebih dahulu sebelum memulai project.</>
+                : <><b>Plan Awal</b> belum dikunci. Project bisa dimulai setelah dikunci oleh pemilik hak akses Plan Awal.</>}
+            </span>
           </div>
           <button
             type="button"
             onClick={() => setTab('plan')}
             className="btn sm pri"
           >
-            Isi Plan Awal Sekarang →
+            {perms.canPlan ? 'Isi Plan Awal Sekarang →' : 'Lihat Plan Awal →'}
           </button>
         </div>
       )}
@@ -870,7 +877,8 @@ export default function ProjectDetailView({
                 {(perms.canProgress || perms.canEdit) && (project.status === 'registered' || project.status === 'planned') && (
                   <button
                     type="button"
-                    disabled={statusBusy || isRegisteredOnly}
+                    disabled={statusBusy || isWaitingPlanLock}
+                    title={isWaitingPlanLock ? 'Plan Awal harus dikunci terlebih dahulu' : undefined}
                     onClick={() => persistStatusChange({ status: 'running', startedAt: project.startedAt || todayStr() })}
                     className="btn pri"
                   >
@@ -1073,6 +1081,7 @@ export default function ProjectDetailView({
           project={project}
           master={master}
           onUpdateProject={onUpdateProject}
+          canPlan={perms.canPlan}
           onSavedBaseline={() => setTab('ringkasan')}
         />
       )}
@@ -1755,6 +1764,7 @@ export default function ProjectDetailView({
       {/* TAB: IMPOR / EKSPOR EXCEL */}
       {tab === 'data' && (
         <DataImportExportView
+          canPlan={perms.canPlan}
           dark={dark}
           project={project}
           days={days}

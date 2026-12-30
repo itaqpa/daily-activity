@@ -4,6 +4,7 @@ import {
   Trash2,
   Copy,
   Lock,
+  LockOpen,
   Check,
   AlertTriangle,
   Sliders,
@@ -11,7 +12,6 @@ import {
   UserPlus,
   Wallet,
   TrendingUp,
-  Save,
   CalendarRange,
   ChevronLeft,
   ChevronRight,
@@ -173,7 +173,7 @@ export default function PlanView(props) {
   return <PlanViewInner key={project.id} {...props} />;
 }
 
-function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project, master, onUpdateProject }) {
+function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project, master, onUpdateProject, canPlan = false }) {
   const [p, setP] = useState(() => clone(project));
   const [step, setStep] = useState(1);
   const [openJobs, setOpenJobs] = useState({});
@@ -235,14 +235,15 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
       const res = await fetch(`/api/install-project-v2/projects/${encodeURIComponent(nextP.id)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nextP)
+        body: JSON.stringify({ ...nextP, planEdit: true })
       });
       if (res.ok) {
         onUpdateProject(nextP);
         if (toastMsg) showToast(toastMsg);
         return true;
       }
-      showToast('Gagal menyimpan perubahan');
+      const data = await res.json().catch(() => ({}));
+      showToast(data.error || 'Gagal menyimpan perubahan');
       return false;
     } catch (err) {
       console.error('Save plan error:', err);
@@ -253,7 +254,9 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
     }
   }, [onUpdateProject, showToast]);
 
-  const isPlanLocked = p?.status === 'running' || p?.status === 'closed';
+  const isStatusLocked = p?.status === 'running' || p?.status === 'closed';
+  const isPlanLocked = isStatusLocked || !canPlan || Boolean(p?.planLocked);
+  const canUnlock = canPlan && !isStatusLocked && Boolean(p?.planLocked);
 
   const persistProject = useCallback((nextP, toastMsg, { debounce = false } = {}) => {
     if (isPlanLocked) return Promise.resolve(false);
@@ -402,19 +405,44 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
   const totalCostPlan = Object.values(costPlanValues).reduce((s, v) => s + v, 0);
   const budget = num(p?.reg?.budget);
 
+  const handleUnlock = async () => {
+    if (!canUnlock || saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/install-project-v2/projects/${encodeURIComponent(p.id)}/plan-unlock`, { method: 'POST' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || 'Gagal membuka kunci');
+        return;
+      }
+      const nextP = { ...p, planLocked: false };
+      setP(nextP);
+      onUpdateProject(nextP);
+      showToast('Kunci Plan Awal dibuka');
+    } catch (err) {
+      console.error('Unlock plan error:', err);
+      showToast('Gagal membuka kunci');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Save Baseline
   const handleSaveBaseline = async () => {
     if (isPlanLocked || !isBobotValid || !p.lines.length || saving) return;
     const nextP = {
       ...p,
       status: p.status === 'registered' ? 'planned' : p.status,
-      baseline: { ts: Date.now(), lines: clone(p.lines) }
+      baseline: { ts: Date.now(), lines: clone(p.lines) },
+      planLocked: true
     };
     const ok = await persistProject(nextP, 'Plan disimpan sebagai baseline Kurva S');
-    if (ok) {
-      if (onSavedBaseline) onSavedBaseline(nextP);
-      else if (onClose) onClose();
+    if (!ok) {
+      setP(p);
+      return;
     }
+    if (onSavedBaseline) onSavedBaseline(nextP);
+    else if (onClose) onClose();
   };
 
   // Gantt & S-Curve calculations
@@ -506,7 +534,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
           </div>
         </header>
 
-        {/* Lock Banner when Running / Closed */}
+        {/* Lock Banner */}
         {isPlanLocked && (
           <div className={`rounded-xl border px-4 py-2.5 mb-4 flex items-center gap-2 text-xs font-medium ${
             dark ? 'bg-amber-500/10 border-amber-500/30 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-800'
@@ -515,7 +543,13 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
             <span>
               {p.status === 'closed'
                 ? 'Project berstatus Closed. Plan Awal & Baseline terkunci (read-only) untuk menjaga keakuratan laporan akhir.'
-                : 'Project berstatus Running. Plan Awal & Baseline terkunci (read-only) agar target Kurva S tidak berubah selama pelaksanaan.'}
+                : p.status === 'running'
+                  ? 'Project berstatus Running. Plan Awal & Baseline terkunci (read-only) agar target Kurva S tidak berubah selama pelaksanaan.'
+                  : canUnlock
+                    ? 'Plan Awal terkunci. Klik Buka Kunci untuk mengubahnya.'
+                    : p.planLocked
+                      ? 'Plan Awal terkunci. Hanya pemilik hak akses Plan Awal yang dapat membukanya.'
+                      : 'Anda hanya dapat melihat. Mengubah Plan Awal membutuhkan hak akses Plan Awal.'}
             </span>
           </div>
         )}
@@ -1736,27 +1770,29 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
             {!isBobotValid
               ? 'Sesuaikan total bobot item menjadi 100% sebelum mengunci baseline.'
               : p.baseline
-                ? `Baseline terkunci (${new Date(p.baseline.ts).toLocaleDateString('id-ID')})`
+                ? `Baseline ${p.planLocked || isStatusLocked ? 'terkunci' : 'terakhir'} (${new Date(p.baseline.ts).toLocaleDateString('id-ID')})`
                 : 'Semua data siap dikunci sebagai baseline Kurva S.'}
           </div>
 
           <button
             type="button"
-            disabled={isPlanLocked || !isBobotValid || !(p.lines || []).length}
-            onClick={handleSaveBaseline}
+            disabled={saving || (!canUnlock && (isPlanLocked || !isBobotValid || !(p.lines || []).length))}
+            onClick={canUnlock ? handleUnlock : handleSaveBaseline}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-40 ${
               dark
                 ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300 shadow-[0_0_20px_-4px_rgba(34,211,238,0.6)]'
                 : 'bg-sky-600 text-white hover:bg-sky-700'
             }`}
           >
-            {isPlanLocked ? <Lock className="w-4 h-4" /> : p.baseline ? <Save className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+            {canUnlock ? <LockOpen className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             <span>
-              {isPlanLocked
+              {isStatusLocked
                 ? `Terkunci (${p.status === 'closed' ? 'Closed' : 'Running'})`
-                : p.baseline
-                  ? 'Perbarui Baseline'
-                  : 'Simpan & Kunci Baseline'}
+                : canUnlock
+                  ? 'Buka Kunci'
+                  : p.planLocked
+                    ? 'Terkunci'
+                    : 'Simpan & Kunci Baseline'}
             </span>
           </button>
         </footer>
