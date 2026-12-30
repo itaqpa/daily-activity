@@ -96,7 +96,7 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
   const need=q=>q.required||(q.type==='long'&&q.requiredIfLow&&low);
   const units=real.filter(need).flatMap(q=>(q.perItem&&(q.type==='scale'||q.type==='desc'))?items.map((_,i)=>({k:q.id+':'+i,ok:filled(a[q.id]?.[i])})):[{k:q.id,ok:filled(a[q.id])}]);
   const done=units.filter(u=>u.ok).length;
-  const ratedScores=real.filter(q=>q.type==='scale'||q.type==='desc').flatMap(q=>ratings(q,a[q.id],items).map(x=>x.score)).filter(x=>x!=null);
+  const ratedScores=real.filter(q=>(q.type==='scale'||q.type==='desc')&&!q.csi&&!q.perItem).flatMap(q=>ratings(q,a[q.id],items).map(x=>x.score)).filter(x=>x!=null);
   const ringScore=ratedScores.length?ratedScores.reduce((x,y)=>x+y,0)/ratedScores.length*5:null;
   const change=(id,v)=>{set(prev=>({...prev,[id]:v}));setMiss(m=>{if(!m.size)return m;const n=new Set([...m].filter(k=>k.split(':')[0]!==id));return n})};
   const groups=[];
