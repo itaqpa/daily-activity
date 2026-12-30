@@ -73,12 +73,19 @@ function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
   else ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} value={value} onChange={e=>onChange?.(e.target.value)}/>;
   return <fieldset data-k={q.id} className={cls}>{label}{q.type==='choice'&&q.mode==='multi'&&!solo&&<small className="hint">Pilih maksimal {q.max}</small>}{ctl}</fieldset>;
 }
-function Gasket({done,total}){
-  const n=Math.max(total,1),a=43,z=80,st=(z-a)/n;
-  return <svg className="qf2-ring" viewBox="0 0 220 220" role="img" aria-label={'Terisi '+done+' dari '+total}><defs><linearGradient id="qfmt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#eef3f1"/><stop offset=".45" stopColor="#8fa9a3"/><stop offset=".7" stopColor="#dfe8e5"/><stop offset="1" stopColor="#76928b"/></linearGradient></defs>
-    <circle cx="110" cy="110" r="94" fill="none" stroke="url(#qfmt)" strokeWidth="20"/><circle cx="110" cy="110" r="84" fill="#123532"/>
+// Cincin luar berganti logam sesuai nilai kepuasan: emas (tinggi), perak (sedang), perunggu (1-2).
+const RING_METALS={
+  gold:['#fff6da','#d4af37','#f7e7a8','#b8860b'],
+  silver:['#eef3f1','#8fa9a3','#dfe8e5','#76928b'],
+  bronze:['#f6ddc1','#b5703a','#e7bd92','#8a5327'],
+};
+function metalFor(score){return score==null?'silver':score>=4?'gold':score>=2?'silver':'bronze';}
+function Gasket({done,total,score}){
+  const n=Math.max(total,1),a=43,z=80,st=(z-a)/n,metal=metalFor(score),[c0,c1,c2,c3]=RING_METALS[metal],gid='qfmt-'+metal;
+  return <svg className="qf2-ring" viewBox="0 0 220 220" role="img" aria-label={'Terisi '+done+' dari '+total}><defs><linearGradient id={gid} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={c0}/><stop offset=".45" stopColor={c1}/><stop offset=".7" stopColor={c2}/><stop offset="1" stopColor={c3}/></linearGradient></defs>
+    <circle cx="110" cy="110" r="94" fill="none" stroke={`url(#${gid})`} strokeWidth="20" style={{transition:'stroke .5s'}}/><circle cx="110" cy="110" r="84" fill="#123532"/>
     {Array.from({length:n},(_,i)=><circle key={i} cx="110" cy="110" r={(a+st*(i+.5)).toFixed(2)} fill="none" strokeWidth={(st*.68).toFixed(2)} stroke={i<done?(i%2?'#dcc79e':'#f0e4c8'):'#2b5a55'} style={{transition:'stroke .5s'}}/>)}
-    <circle cx="110" cy="110" r="39" fill="#17413e" stroke="url(#qfmt)" strokeWidth="7"/><text x="110" y="117" textAnchor="middle" fill="#fff" fontFamily="Marcellus,Georgia,serif" fontSize="21">{done}/{total}</text></svg>;
+    <circle cx="110" cy="110" r="39" fill="#17413e" stroke={`url(#${gid})`} strokeWidth="7" style={{transition:'stroke .5s'}}/><text x="110" y="117" textAnchor="middle" fill="#fff" fontFamily="Marcellus,Georgia,serif" fontSize="21">{done}/{total}</text></svg>;
 }
 export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView=false}) {
   const {questions,items}=form;
@@ -89,6 +96,8 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
   const need=q=>q.required||(q.type==='long'&&q.requiredIfLow&&low);
   const units=real.filter(need).flatMap(q=>(q.perItem&&(q.type==='scale'||q.type==='desc'))?items.map((_,i)=>({k:q.id+':'+i,ok:filled(a[q.id]?.[i])})):[{k:q.id,ok:filled(a[q.id])}]);
   const done=units.filter(u=>u.ok).length;
+  const ratedScores=real.filter(q=>q.type==='scale'||q.type==='desc').flatMap(q=>ratings(q,a[q.id],items).map(x=>x.score)).filter(x=>x!=null);
+  const ringScore=ratedScores.length?ratedScores.reduce((x,y)=>x+y,0)/ratedScores.length*5:null;
   const change=(id,v)=>{set(prev=>({...prev,[id]:v}));setMiss(m=>{if(!m.size)return m;const n=new Set([...m].filter(k=>k.split(':')[0]!==id));return n})};
   const groups=[];
   for(const q of questions){if(q.type==='section')groups.push({head:q,list:[]});else{if(!groups.length)groups.push({head:null,list:[]});groups.at(-1).list.push(q)}}
@@ -117,7 +126,7 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
     </form>}</div>;
   }
   return <div className="qf2">
-    <aside><h1>Survei Kepuasan Pelanggan</h1><Gasket done={done} total={units.length}/>
+    <aside><h1>Survei Kepuasan Pelanggan</h1><Gasket done={done} total={units.length} score={ringScore}/>
       <dl><div><dt>Untuk</dt><dd>{form.customer}</dd></div>{form.sales&&<div><dt>Dari</dt><dd>{form.sales}, AQPA Indonesia</dd></div>}<div><dt>Periode</dt><dd>{periodLabel(form.period)}</dd></div></dl>
       <p className="in">Masukan Anda kami pakai untuk memperbaiki mutu produk dan layanan.</p>
       <p className="lg">Pilih nilai pada jalur titik. TT berarti tidak tahu atau belum pernah mengalami.</p></aside>

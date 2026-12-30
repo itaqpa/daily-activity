@@ -23,10 +23,10 @@ function shortToken(length = 10) {
 }
 const norm = name => String(name||'').toLowerCase().replace(/\s+/g,' ').trim();
 // Data yang belum ditutup periodenya: hanya untuk daftar Form survei (tanpa aksi), tidak ikut ringkasan.
-// Triwulan belum cut off mengikuti tanggal kirim (atau estimasi bila belum kirim), seperti penutupan.
+// Triwulan belum cut off mengikuti tanggal kirim aktual saja (tanpa estimasi), seperti penutupan.
 function openGroups(rows) {
   const quarterOf = d => { const s = String(d || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.slice(0, 4) + ' T' + Math.ceil(Number(s.slice(5, 7)) / 3) : null; };
-  return grouped(rows.filter(r => !r.period).map(r => ({ ...r, period: quarterOf(r.tgl_pengiriman || r.tgl_estimasi) || 'BELUM' }))).map(g => ({ ...g, period: g.period === 'BELUM' ? null : g.period, open: true, status: 'Belum cut off' }));
+  return grouped(rows.filter(r => !r.period).map(r => ({ ...r, period: quarterOf(r.tgl_pengiriman) || 'BELUM' }))).map(g => ({ ...g, period: g.period === 'BELUM' ? null : g.period, open: true, status: 'Belum cut off' }));
 }
 function grouped(rows) {
   const groups = new Map();
@@ -59,6 +59,7 @@ const cleanItems=l=>[...new Set((Array.isArray(l)?l:[]).map(v=>String(v).trim())
 const quarterOf = d => (d ? d.slice(0,4) + ' T' + Math.ceil(Number(d.slice(5,7)) / 3) : null);
 const rowQuarter = r => r.period || quarterOf(r.terkirim ? r.tgl_pengiriman : r.tgl_estimasi) || 'Tanpa estimasi';
 // SO dihitung sekali per triwulan: "masuk" bila minimal satu pengirimannya sudah masuk cut-off triwulan itu.
+const periodName=p=>String(p).replace(/(.*) T(.*)/,'Triwulan $2 · $1');
 export function soCoverage(rows) {
   const periods = new Map();
   for (const r of rows) {
@@ -130,6 +131,15 @@ export function surveyRoutes(pool) {
     }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}
     finally{client.release()}
   });
+  // Gambar feedback: publik tanpa login, tetapi hanya bisa dibuka dengan id acak yang tidak bisa ditebak.
+  r.get('/share/:file',async(req,res)=>{
+    const id=String(req.params.file||'').replace(/\.png$/i,'');
+    if(!/^[A-Za-z0-9_-]{20,64}$/.test(id))return res.sendStatus(404);
+    const {rows:[img]}=await pool.query('SELECT content_type,data FROM kepuasan_feedback_images WHERE id=$1',[id]);
+    if(!img)return res.sendStatus(404);
+    res.set({'Content-Type':img.content_type,'Cache-Control':'public, max-age=86400'});
+    res.send(img.data);
+  });
   r.use(async(req,res,next)=>{
     if(!req.user?.id) return res.sendStatus(401);
     let access;
@@ -183,11 +193,14 @@ export function surveyRoutes(pool) {
     }catch(e){next(e)}
   };
   const sourceError=res=>res.status(502).json({error:'Data SO belum dapat dimuat dari database. Pastikan migrasi 055 sudah dijalankan, lalu coba lagi.'});
+  // Triwulan yang lebih lama dari cut off terbaru terkunci: tidak bisa buat form atau link baru.
+  const lastCutoff=async()=>(await pool.query('SELECT max(period) AS period FROM kepuasan_cutoffs')).rows[0]?.period||null;
+  const lockedError=async period=>{const last=await lastCutoff();return last&&period<last?periodName(period)+' sudah terkunci karena '+periodName(last)+' sudah cut off. Form dan link baru tidak bisa dibuat.':null};
   const ensureSettings=pool.query('CREATE TABLE IF NOT EXISTS kepuasan_settings(key text PRIMARY KEY,value text)').catch(e=>console.error('kepuasan_settings:',e.message));
   r.get('/master',async(req,res)=>{
     await ensureSettings;
     const admin=req.surveyAdmin;
-    let master,owners={},accounts,forms,templates=[],activePeriod,sync,cutoffs;
+    let master,owners={},accounts,forms,templates=[],activePeriod,sync,cutoffs,lockedBefore;
     try{
       const promises=[
         loadSales(pool),
@@ -203,7 +216,8 @@ export function surveyRoutes(pool) {
           pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC LIMIT 1'),
         ]),
       ];
-      const [masterResult,ownersResult,accountsResult,formsResult,settingsResult,...extra]=await Promise.all(promises);
+      const [locked,[masterResult,ownersResult,accountsResult,formsResult,settingsResult,...extra]]=await Promise.all([lastCutoff(),Promise.all(promises)]);
+      lockedBefore=locked;
       master=masterResult;
       for(const a of ownersResult.rows)owners[a.sales]=String(a.user_id);
       accounts=accountsResult.rows;
@@ -228,7 +242,7 @@ export function surveyRoutes(pool) {
     const ownForms=admin?forms:forms.filter(f=>summaryKeys.has(f.customer_no+'/'+f.period));
     const activeTemplate=templates[0]||null;
     const open=openGroups(admin?master:master.filter(x=>vis.has(x.nama_salesman)));
-    await sendJson(req,res,{open,admin,can:req.survey.can,scope:req.survey.scope,activePeriod,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync,cutoffs})});
+    await sendJson(req,res,{open,admin,can:req.survey.can,scope:req.survey.scope,activePeriod,lockedBefore,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync,cutoffs})});
   });
   async function coverageRows(req){
     let f={};try{f=JSON.parse(req.query.f||'{}')}catch{}
@@ -299,6 +313,7 @@ export function surveyRoutes(pool) {
     const f=grouped(sales).find(x=>x.customerNo===req.body.customerNo&&x.period===req.body.period);
     if(!f)return res.sendStatus(404);
     if(!(await canTouchForm(req,{sales:f.sales.join(', ')})))return res.status(403).json({error:'Customer ini bukan milik Anda.'});
+    {const error=await lockedError(f.period);if(error)return res.status(409).json({error})}
     await pool.query('INSERT INTO kepuasan_forms(id,so,customer_no,period,customer,sales,items,version) SELECT $1,$2,$3,$4,$5,$6,$7,max(version) FROM kepuasan_templates ON CONFLICT(customer_no,period) DO NOTHING',[randomUUID(),f.sos.join(', '),f.customerNo,f.period,f.customer,f.sales.join(', '),JSON.stringify(Array.isArray(req.body.items)&&req.body.items.length?cleanItems(req.body.items):f.items)]);
     const {rows:[g]}=await pool.query('SELECT id FROM kepuasan_forms WHERE customer_no=$1 AND period=$2',[f.customerNo,f.period]);
     res.json({ok:true,id:g?.id});
@@ -314,6 +329,7 @@ export function surveyRoutes(pool) {
     const {rows:[g]}=await pool.query('SELECT sales,customer_no,period FROM kepuasan_forms WHERE id=$1',[req.params.id]);
     if(!g)return res.sendStatus(404);
     if(!(await canTouchForm(req,g)))return res.sendStatus(403);
+    {const error=await lockedError(g.period);if(error)return res.status(409).json({error})}
     for(let attempt=0;attempt<30;attempt++){
       const code=randomLinkCode();
       const token=String(g.customer_no).trim().toUpperCase()+'-'+String(g.period).slice(2,4)+String(g.period).slice(-1)+'-'+code;
@@ -365,6 +381,19 @@ export function surveyRoutes(pool) {
     if(!req.surveyAdmin&&!(await canTouchForm(req,f)))return res.sendStatus(403);
     const {rows}=await pool.query('SELECT id,answers,source,submitted_at FROM kepuasan_responses WHERE form_id=$1 ORDER BY id',[req.params.id]);
     res.json({responses:rows,questions:withQuestions(f).questions,items:f.items});
+  });
+  r.post('/forms/:id/share',formVisible,async(req,res)=>{
+    const match=String(req.body?.data||'').match(/^data:image\/png;base64,(.+)$/);
+    if(!match)return res.status(400).json({error:'Gambar PNG tidak valid.'});
+    const buffer=Buffer.from(match[1],'base64');
+    if(!buffer.length||buffer.length>15*1024*1024)return res.status(413).json({error:'Ukuran gambar tidak sesuai.'});
+    const responseId=req.body?.responseId?Number(req.body.responseId):null;
+    if(responseId){const {rows:[ok]}=await pool.query('SELECT 1 FROM kepuasan_responses WHERE id=$1 AND form_id=$2',[responseId,req.params.id]);if(!ok)return res.sendStatus(404)}
+    // Satu gambar per form dan responden: dibuka ulang tidak menambah baris baru.
+    const {rows:[existing]}=await pool.query('SELECT id FROM kepuasan_feedback_images WHERE form_id=$1 AND response_id IS NOT DISTINCT FROM $2 ORDER BY created_at DESC LIMIT 1',[req.params.id,responseId]);
+    const id=existing?.id||randomBytes(18).toString('base64url');
+    if(!existing)await pool.query('INSERT INTO kepuasan_feedback_images(id,form_id,response_id,data) VALUES($1,$2,$3,$4)',[id,req.params.id,responseId,buffer]);
+    res.json({id,path:'survey-kepuasan/share/'+id+'.png'});
   });
   r.post('/forms/:id/manual',need('form','create'),async(req,res)=>{
     const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);

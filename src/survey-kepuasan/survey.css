@@ -1349,7 +1349,7 @@
 .sk.dark .sk-form .sk-hf:not(.on) {background:transparent;color:#94a3b8}
 @media(max-width:740px){.sk-hstat {display:flex;margin:4px 0 0;padding:0;border:0}.sk-form>.sk-flist {padding:0 14px 16px}.sk-flist .sk-npager {padding:14px 0 0}.sk-form .sk-flist .sk-orders td:first-child {padding:0;width:auto}.sk-form td[data-label=Aksi] {grid-column:1/-1}.sk-form .sk-chipsrow {margin:0}.sk .sk-form .sk-freset {border:0;padding:0 6px}.sk .sk-bulk button.exp {margin-left:0}}
 
-.sk-thx {display:flex;flex-direction:column;width:min(1500px,calc(100vw - 40px));max-width:calc(100vw - 40px);min-width:0;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);overflow:hidden;background:var(--sk-card)}
+.sk-thx {display:flex;flex-direction:column;width:min(1500px,calc(100vw - 40px));max-width:calc(100vw - 40px);min-width:0;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:hidden;background:var(--sk-card)}
 .sk-thx>.sk-modal-bar {position:relative;z-index:1;flex:none}
 .sk-thx-body {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,.85fr);align-items:start;gap:22px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 25px 25px;scrollbar-gutter:stable}
 .sk-modal:has(.sk-thx) {display:grid;grid-template-columns:minmax(0,1fr);place-items:center;overflow:hidden;padding:20px 12px}
@@ -1369,8 +1369,8 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-thx-formshot .qf2 aside {position:static;top:auto;height:auto;min-height:100%;overflow:visible}
 .sk-thx-formshot .qf2 form {min-width:0;padding:16px}
 .sk-thx-noform {padding:28px;color:var(--muted);font-size:13px}
-.sk-thx-form-preview {display:grid;place-items:center;min-width:0;height:min(68vh,720px);min-height:300px;overflow:hidden;padding:10px;border:1px solid var(--line);border-radius:14px;background:#f8fafc}
-.sk-thx-form-preview img {display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain;border:1px solid #e2e8f0;border-radius:8px;background:#fff;box-shadow:0 6px 20px rgba(15,23,42,.12)}
+.sk-thx-form-preview {display:block;min-width:0;height:auto;min-height:300px;overflow:visible;padding:10px;border:1px solid var(--line);border-radius:14px;background:#f8fafc}
+.sk-thx-form-preview img {display:block;width:100%;height:auto;max-width:none;max-height:none;object-fit:contain;border:1px solid #e2e8f0;border-radius:8px;background:#fff;box-shadow:0 6px 20px rgba(15,23,42,.12)}
 .sk-thx-png-loading {padding:20px;color:var(--muted);font-size:13px;text-align:center}
 .sk-feedback-picker {width:min(560px,100%);overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--sk-card);box-shadow:0 24px 70px rgba(15,23,42,.24)}
 .sk-feedback-picker-note {margin:0;padding:14px 16px 8px;color:var(--muted);font-size:13px;line-height:1.45}
@@ -1386,10 +1386,17 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-thx-side label {display:grid;gap:6px;margin:0;font-size:13px;font-weight:600;color:var(--ink)}
 .sk .sk-thx-side :is(input,textarea) {width:100%;font-size:13.5px;line-height:1.5;font-weight:400}
 .sk .sk-thx-side select {width:100%;min-height:40px;padding:0 11px;border:1px solid var(--line);border-radius:10px;background:var(--sk-card);color:var(--ink);font:inherit;font-size:13px}
-.sk-thx-score {display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:12px;background:color-mix(in srgb,var(--accent) 9%,var(--sk-card))}
-.sk-thx-score strong {font-size:32px;line-height:1;color:var(--accent)}
+.sk-thx-score {display:flex;align-items:center;gap:14px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,#f4f9f7,var(--sk-card));box-shadow:0 1px 2px rgba(15,23,42,.05)}
+.sk-thx-score strong {font-size:34px;line-height:1;color:#17413e;font-weight:700}
 .sk-thx-score span {font-size:12.5px;color:var(--muted)}
 .sk-thx-score b {display:block;font-size:14px;color:var(--ink)}
+.sk-thx-subscores {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.sk-thx-subscores div {position:relative;overflow:hidden;display:grid;gap:7px;padding:14px 14px 16px;min-width:0;border-radius:16px;background:linear-gradient(140deg,var(--c1),var(--c2));box-shadow:0 6px 16px -4px color-mix(in srgb,var(--c1) 55%,transparent)}
+.sk-thx-subscores div::after {content:"";position:absolute;right:-18px;top:-18px;width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,.14)}
+.sk-thx-subscores div::before {content:"";position:absolute;left:14px;right:14px;bottom:10px;height:4px;border-radius:99px;background:rgba(255,255,255,.28)}
+.sk-thx-subscores span {position:relative;z-index:1;font-size:11px;font-weight:600;letter-spacing:-.01em;color:rgba(255,255,255,.92);white-space:nowrap}
+.sk-thx-subscores b {position:relative;z-index:1;font-size:26px;line-height:1;color:#fff;font-weight:700;font-variant-numeric:tabular-nums}
+.sk-thx-subscores b small {font-size:12px;font-weight:500;color:rgba(255,255,255,.75)}
 .sk-thx-share-note {padding:10px 12px;border:1px solid #dbeafe;border-radius:10px;background:#eff6ff;color:#38547e;font-size:11.5px;line-height:1.45}
 .sk-thx-btn {display:flex;flex-wrap:wrap;gap:8px}
 .sk .sk-thx-btn button {display:inline-flex;align-items:center;gap:7px;font-size:13px}
@@ -1634,6 +1641,8 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-linkgen-actions {display:flex;gap:4px}
 .sk .sk-pvbar .sk-linkgen-actions>button {display:grid;place-items:center;width:30px;height:30px;min-height:30px;padding:0;border:1px solid #d7e1ef;border-radius:8px;color:#334155}
 .sk .sk-pvbar .sk-linkgen-actions>button:last-child {border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
+.sk-linkgen-locked {display:flex;align-items:flex-start;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:9px;color:var(--muted);font-size:12px;line-height:1.45}
+.sk-linkgen-locked svg {flex:none;margin-top:2px}
 .sk-linkgen-empty {margin:0;padding:12px;border:1px dashed var(--line);border-radius:9px;color:var(--muted);font-size:11px;line-height:1.4}
 .sk-linkgen-menu-head>div,.sk-linkgen-create>div:first-child {display:grid;gap:3px}
 .sk-linkgen-menu-head>div>small,.sk-linkgen-create>div:first-child>small {font-size:9px;color:var(--muted);font-weight:450}
