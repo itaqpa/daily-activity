@@ -10,7 +10,9 @@ import './aqpa-cyber.css';
 export default function InstallProjectV2Page() {
   const { user, hasPermission } = useAuth();
   const perms = {
-    canView: hasPermission('install_project_view'),
+    // Project leaders receive daily progress permissions automatically. Let
+    // those assigned leaders enter the module and edit their own Plan Awal.
+    canView: hasPermission('install_project_view') || hasPermission('daily_progress_view') || hasPermission('daily_progress_create') || hasPermission('daily_progress_edit'),
     canCreate: hasPermission('install_project_create'),
     canEdit: hasPermission('install_project_edit'),
     canDelete: hasPermission('install_project_delete'),

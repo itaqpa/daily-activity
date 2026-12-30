@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { FileText, FileSpreadsheet, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   todayStr,
@@ -27,8 +27,29 @@ import {
   exportModelToPdf
 } from '../utils/reportModels';
 import ReportPaper from './ReportPaper';
+import { fetchEvidenceUrl } from '../utils/useEvidence';
 
-export default function LaporanView({ project, days, master, initialType = 'daily', initialDate = '' }) {
+export default function LaporanView({ project, days, master, evidence, initialType = 'daily', initialDate = '' }) {
+  const [photos, setPhotos] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    const rows = (evidence?.items || []).filter((x) => String(x.mime_type || '').startsWith('image/'));
+    Promise.all(rows.map(async (item) => {
+      const url = await fetchEvidenceUrl(project.id, item.id);
+      try {
+        const blob = await fetch(url).then((r) => r.blob());
+        const bitmap = await createImageBitmap(blob);
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        return { data: canvas.toDataURL('image/jpeg', 0.82).split(',')[1], width: canvas.width, height: canvas.height, caption: `${item.date || ''} · ${item.file_name || 'Foto'}` };
+      } finally { URL.revokeObjectURL(url); }
+    })).then((result) => { if (alive) setPhotos(result); }).catch((err) => console.error('Gagal memuat foto laporan:', err));
+    return () => { alive = false; };
+  }, [project?.id, evidence?.items]);
   const dd = useMemo(() => dataDates(days), [days]);
   const defaultDate = useMemo(() => {
     if (isDate(initialDate)) return initialDate;
@@ -90,7 +111,7 @@ export default function LaporanView({ project, days, master, initialType = 'dail
           </div>
           <button
             type="button"
-            onClick={() => exportModelToPdf(model)}
+            onClick={() => exportModelToPdf({ ...model, photos })}
             className="btn pri"
           >
             <FileText className="w-3.5 h-3.5" /> Save PDF
@@ -204,7 +225,7 @@ export default function LaporanView({ project, days, master, initialType = 'dail
       </div>
 
       {/* Pratinjau 1:1 dengan PDF & Excel */}
-      <ReportPaper model={model} />
+      <ReportPaper model={model} photos={photos} />
     </div>
   );
 }
