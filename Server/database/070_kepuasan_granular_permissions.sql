@@ -10,6 +10,48 @@
 -- data_survey view, import, edit      (Data Survey: sinkron SO, akun sales, periode aktif, tutup periode)
 -- master_pertanyaan view, edit        (Master pertanyaan)
 
+-- Database lama pernah menyimpan divisi_id sebagai teks. Normalisasi agar
+-- penyalinan izin di bawah selalu memakai ID integer yang sesuai dengan divisis.id.
+DO $$
+DECLARE
+  current_type TEXT;
+BEGIN
+  SELECT data_type INTO current_type
+  FROM information_schema.columns
+  WHERE table_schema = current_schema()
+    AND table_name = 'jabatan_permissions'
+    AND column_name = 'divisi_id';
+
+  IF current_type IN ('text', 'character varying', 'character') THEN
+    UPDATE jabatan_permissions jp
+    SET divisi_id = d.id::text
+    FROM divisis d
+    WHERE UPPER(BTRIM(jp.divisi_id::text)) IN (
+      UPPER(BTRIM(d.kode_divisi)),
+      UPPER(BTRIM(d.nama_divisi)),
+      d.id::text
+    );
+
+    IF EXISTS (
+      SELECT 1 FROM jabatan_permissions
+      WHERE NULLIF(BTRIM(divisi_id::text), '') IS NOT NULL
+        AND BTRIM(divisi_id::text) !~ '^[0-9]+$'
+    ) THEN
+      RAISE EXCEPTION 'jabatan_permissions.divisi_id berisi kode yang tidak cocok dengan divisis; migration dihentikan agar hak akses tidak hilang';
+    END IF;
+  END IF;
+
+  IF current_type IS NOT NULL AND current_type <> 'integer' THEN
+    ALTER TABLE jabatan_permissions
+      ALTER COLUMN divisi_id TYPE INTEGER
+      USING CASE
+        WHEN NULLIF(BTRIM(divisi_id::text), '') IS NULL THEN NULL
+        WHEN BTRIM(divisi_id::text) ~ '^[0-9]+$' THEN BTRIM(divisi_id::text)::integer
+        ELSE NULL
+      END;
+  END IF;
+END $$;
+
 INSERT INTO permissions (nama_permission, deskripsi) VALUES
 ('survey_kepuasan_dashboard_view',     'Melihat menu Ringkasan Survey Kepuasan'),
 ('survey_kepuasan_dashboard_export',   'Mengunduh laporan dari menu Ringkasan Survey Kepuasan'),
