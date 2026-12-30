@@ -332,7 +332,8 @@ export default function SurveyKepuasan(){
   async function run(fn){working(true);fail('');try{await fn()}catch(e){fail(e.message)}finally{working(false)}}
   useEffect(()=>{run(reload)},[]);
   useEffect(()=>{if(page!=='Dashboard'||!data?.admin)return;let live=true;const q=encodeURIComponent(JSON.stringify({type:ptype,pv,fs,fc,fp}));request('master/coverage?f='+q).then(r=>live&&setCov(r.soStats)).catch(()=>{});return()=>{live=false}},[page,data,ptype,pv,fs,fc,fp]);
-  useEffect(()=>{if(page==='Data master'&&data?.admin&&!mrows)request('master/rows').then(r=>setMrows(r.rows.map(x=>({...x,_h:Object.values(x).join(' ').toLowerCase()})))).catch(e=>fail(e.message))},[page,data,mrows]);
+  useEffect(()=>{if(page==='Data master'&&(data?.admin||can?.data_survey?.view)&&!mrows)request('master/rows').then(r=>setMrows(r.rows.map(x=>({...x,_h:Object.values(x).join(' ').toLowerCase()})))).catch(e=>fail(e.message))},[page,data,mrows]);
+  const dmTab=data?.admin?mtab:'so';
   const admin=data?.admin,can=surveyCan(authUser,data),all=data?.summary||[],periods=[...new Set(all.map(x=>x.period))].sort().reverse();
   useEffect(()=>{if(page!=='Form survei'||!view?.f?.id||!can?.form?.create)return;const id=view.f.id;let live=true;const check=async()=>{try{const {token}=await request('forms/'+id+'/token',{}),latest=token?urlOf(token):'';if(live){if(latest!==vlink){setVlink(latest);setCopied(false)}await refreshLinks(id)}}catch{}};const timer=setInterval(check,15000);return()=>{live=false;clearInterval(timer)}},[page,view?.f?.id,vlink,can?.form?.create]);
   const opts=ptype==='Triwulan'?periods:ptype==='Tahunan'?[...new Set(periods.map(p=>p.slice(0,4)))]:[...new Set(all.flatMap(x=>x.months||[]))].sort().reverse();
@@ -413,7 +414,7 @@ export default function SurveyKepuasan(){
   return <div className={'sk sk-shell'+(dark?' dark':'')+(page==='Form survei'&&view&&pmode==='cetak'?' sk-print-preview':'')}>
     <header className="sk-topbar">
       <div className="sk-topbar-brand"><img className="sk-logo-img" src="/logo/driver-apps-icon.png" alt="AQPA"/><span className="sk-logo-text">Survey Kepuasan<small>AQPA Indonesia</small></span></div>
-      <nav className="sk-topbar-nav" aria-label="Menu Survey Kepuasan">{pages.filter(([p])=>{const m={Dashboard:'dashboard','Form survei':'form',Laporan:'laporan','Data master':'data_survey','Master pertanyaan':'master_pertanyaan'}[p];return !!can[m]?.view&&(!['data_survey','master_pertanyaan'].includes(m)||admin)&&(m!=='form'||isSurveySuperAdmin(authUser))}).map(([p,Icon])=>
+      <nav className="sk-topbar-nav" aria-label="Menu Survey Kepuasan">{pages.filter(([p])=>{const m={Dashboard:'dashboard','Form survei':'form',Laporan:'laporan','Data master':'data_survey','Master pertanyaan':'master_pertanyaan'}[p];return !!can[m]?.view&&(m==='master_pertanyaan'?isSurveySuperAdmin(authUser):true)&&(m!=='form'||isSurveySuperAdmin(authUser))}).map(([p,Icon])=>
         <button key={p} aria-current={p===page?'page':undefined} onClick={()=>go(p)}><Icon size={15}/><span>{p==='Dashboard'?'Ringkasan':p==='Data master'?'Data master':p==='Laporan'?'Laporan':p==='Master pertanyaan'?'Pertanyaan':p}</span></button>)}</nav>
       <div className="sk-topbar-right">
         <button className="sk-topbar-icon" title={dark?'Mode terang':'Mode gelap'} aria-label={dark?'Mode terang':'Mode gelap'} onClick={toggleDark}>{dark?<Sun size={16}/>:<Moon size={16}/>}</button>
@@ -562,8 +563,8 @@ export default function SurveyKepuasan(){
   {page==='Data master'&&admin&&<div className="sk-tabs" role="tablist" aria-label="Data master">
     {[['kirim','Daftar terkirim & cut off'],['so','Tarikan SO']].map(([k,l])=><button key={k} role="tab" aria-selected={mtab===k} className={mtab===k?'on':''} onClick={()=>{setMtab(k);find('');setMpage(0)}}>{l}</button>)}
   </div>}
-  {page==='Data master'&&admin&&!mrows&&<section className="sk-panel"><p>Memuat data master…</p></section>}
-  {page==='Data master'&&admin&&mrows&&mtab==='so'&&(()=>{
+  {page==='Data master'&&(admin||can?.data_survey?.view)&&!mrows&&<section className="sk-panel"><p>Memuat data master…</p></section>}
+  {page==='Data master'&&(admin||can?.data_survey?.view)&&mrows&&dmTab==='so'&&(()=>{
     const matches=sortBy(mrows.filter(x=>mfilter(x)).filter(x=>x._h.includes(search.toLowerCase())),columns[srt.k]?(x=>x[srt.k]):null);
     const PER=100,sync=data.sync||{},from=Math.min(mpage,Math.max(Math.ceil(matches.length/PER)-1,0))*PER;
     const when=sync.syncedAt?new Date(sync.syncedAt).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}):null;
@@ -589,7 +590,7 @@ export default function SurveyKepuasan(){
           <td data-label="Penugasan"><span className={'sk-tag s'+(value?(auto?1:2):0)}>{value?(auto?'Otomatis dari nama':'Manual'):'Belum ditugaskan'}</span></td></tr>})}</tbody></table></div>}
     </section>;
   })()}
-  {page==='Data master'&&admin&&mrows&&mtab==='kirim'&&(()=>{
+  {page==='Data master'&&admin&&mrows&&dmTab==='kirim'&&(()=>{
     const cutoffs=data.cutoffs||[];
     const shipped=mrows.filter(x=>x.terkirim);
     const pendingRows=shipped.filter(x=>!x.period);
@@ -653,7 +654,7 @@ export default function SurveyKepuasan(){
         {mode==='input'?<div className="sk-print-layout"><PrintSummary forms={forms} rep={rep} records={records} respondentCount={resp?.responses?resp.responses.length:(f?.response_count||forms.filter(item=>item.answers).reduce((sum,item)=>sum+(item.response_count||1),0))}/><div className="sk sk-public sk-previewbox sk-pvinput"><AnswerForm key={(f?.id||'new')+'i'+form.items.join()+(selectedResponse?.id||'')} form={selectedResponse?{...form,answers:selectedResponse.answers}:form} customerView preview readOnly note={note}/></div><RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={resp?.responses?.length?(f?.response_count||resp.responses.length):forms.filter(item=>item.answers).reduce((sum,item)=>sum+(item.response_count||1),0)} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/></div>
         :<div className="sk-print-layout"><PrintSummary forms={forms} rep={rep} records={records} respondentCount={resp?.responses?resp.responses.length:(f?.response_count||forms.filter(item=>item.answers).reduce((sum,item)=>sum+(item.response_count||1),0))}/><div className="sk-print-sheet"><PaperView form={printForm} id={(f?.id||'new')+form.items.join()+(selectedResponse?.id||f?.submitted_at||'')}/></div><RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={resp?.responses?.length?(f?.response_count||resp.responses.length):forms.filter(item=>item.answers).reduce((sum,item)=>sum+(item.response_count||1),0)} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/></div>}
     </div>})()}
-  {page==='Master pertanyaan'&&admin&&data.templates[0]&&(()=>{
+  {page==='Master pertanyaan'&&isSurveySuperAdmin(authUser)&&data.templates[0]&&(()=>{
     const active=data.templates[0],archive=data.templates.slice(1);
     const changed=!!draft&&JSON.stringify(draft)!==JSON.stringify(active.questions);
     const upd=(i,patch)=>write(draft.map((x,j)=>j===i?{...x,...patch}:x));
