@@ -64,7 +64,14 @@ export function report(forms,previous=[]){
 export async function downloadReport(type, title, sections, meta){
   if(type==='Excel'){
     const x=await import('xlsx');const book=x.utils.book_new();
-    Object.entries(sections).forEach(([k,v])=>x.utils.book_append_sheet(book,x.utils.aoa_to_sheet(v),k));
+    // Excel: nama sheet maksimal 31 karakter, tanpa []:*?/\ dan harus unik
+    const used=new Set();
+    Object.entries(sections).forEach(([k,v])=>{
+      let name=String(k).replace(/[\[\]:*?\/\\]/g,' ').replace(/\s+/g,' ').trim().slice(0,31)||'Sheet';
+      for(let n=2;used.has(name.toLowerCase());n++)name=(String(k).slice(0,31-String(n).length-3)+' ('+n+')').slice(0,31);
+      used.add(name.toLowerCase());
+      x.utils.book_append_sheet(book,x.utils.aoa_to_sheet(v),name);
+    });
     x.writeFile(book,title+'.xlsx');return;
   }
   if(type==='PDF'){
@@ -126,4 +133,32 @@ export async function downloadReport(type, title, sections, meta){
   const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const html='<html><meta charset="utf-8"><h1>'+esc(title)+'</h1>'+Object.entries(sections).map(([k,rows])=>'<h2>'+esc(k)+'</h2><table border="1">'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>').join('')+'</table>').join('')+'</html>';
   const url=URL.createObjectURL(new Blob(['\ufeff',html],{type:'application/msword'}));const a=document.createElement('a');a.href=url;a.download=title+'.doc';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+// Ekspor PDF/Excel mengikuti isi halaman Laporan (KPI, empat kartu detail, resume, dan tabel bawah).
+const tierOf=v=>v>=4.5?'Sangat Puas':v>=4?'Puas':v>=3?'Cukup':'Kurang';
+export function laporanKpi(rep){return rep.kpi}
+export function laporanSections(rep, base){
+  const pct=v=>v==null?'–':f1(v)+'%';
+  const avgOf=l=>l.length?l.reduce((a,x)=>a+x.v,0)/l.length:null;
+  const pAvg=avgOf(rep.prod), aAvg=avgOf(rep.asp), aHi=rep.asp.filter(x=>x.v>=4).length;
+  const dN=rep.dist.reduce((a,b)=>a+b,0);
+  const recs=rep.det.filter(x=>x.rec!=null), rN=recs.length;
+  const groups=[['Promotor (9–10)',x=>x>8],['Pasif (7–8)',x=>x>=7&&x<=8],['Detraktor (0–6)',x=>x<7]].map(([l,f])=>[l,recs.filter(r=>f(r.rec)).length]);
+  const resume=[];
+  if(rep.csi!=null)resume.push(['Kepuasan '+(rep.csi>=80?'sangat tinggi':rep.csi>=60?'cukup tinggi':'rendah'),'CSI '+f1(rep.csi)+'% ('+(rep.csi>=80?'mencapai':'di bawah')+' target 80%).']);
+  if(rep.nps!=null)resume.push(['Loyalitas '+(rep.nps>=50?'sangat kuat':rep.nps>=0?'positif':'perlu perhatian'),'NPS '+rep.kpi[1][1]+'.']);
+  if(rep.tot!=null)resume.push(['Penilaian umum '+(rep.tot>=4?'positif':rep.tot>=3?'cukup':'rendah'),'Rata-rata '+f1(rep.tot)+' dari 5. '+aHi+' dari '+rep.asp.length+' aspek mendapat skor ≥ 4.']);
+  return {
+    'Ringkasan':[['Indikator','Nilai'],['Keseluruhan (CSI)',rep.kpi[0][1]],['Nilai Product',pAvg==null?'–':f1(pAvg)],['Nilai Layanan',aAvg==null?'–':f1(aAvg)],['Nilai Kepuasan',rep.kpi[2][1]],['Nilai Rekomendasi (NPS)',rep.kpi[1][1]],['Target CSI','80%'],['Jawaban',rep.n],['Customer menjawab',rep.cust]],
+    'Report Product':[['Produk','Rata-rata','Jumlah nilai','Kategori'],...[...rep.prod].sort((a,b)=>b.v-a.v).map(x=>[x.name,f1(x.v),x.n,tierOf(x.v)])],
+    'Report Layanan':[['Aspek (urutan form)','Rata-rata','Jumlah nilai','Kategori'],...rep.asp.map(x=>[x.name,f1(x.v),x.n,tierOf(x.v)])],
+    'Report Kepuasan':[['Skor','Kategori','Jumlah','Persentase'],...[5,4,3,2,1].map(s=>[s,tierOf(s),rep.dist[s-1],pct(rep.dist[s-1]/(dN||1)*100)])],
+    'Report Rekomendasi':[['Kategori NPS','Jumlah','Persentase'],...groups.map(([l,n])=>[l,n,pct(n/(rN||1)*100)])],
+    'Faktor pemilih pemasok':[['Faktor','Jumlah','Persentase'],...rep.fak.map(x=>[x.name,x.n,pct(x.n/(rN||1)*100)])],
+    'Resume hasil survey':[['Ringkasan','Keterangan'],...resume],
+    'Hasil per sales':base['Hasil per sales'],
+    'Perlu ditindaklanjuti':base['Perlu ditindaklanjuti'],
+    'Daftar jawaban':base['Daftar jawaban'],
+  };
 }

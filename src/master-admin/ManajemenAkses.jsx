@@ -256,6 +256,13 @@ export default function ManajemenAkses() {
     }
   };
 
+  // survey_kepuasan_<menu>_<aksi> -> { menu, action } agar chip tidak sama semua (CREATE, EDIT, ...)
+  const SK_MENU = { dashboard: 'Ringkasan', form: 'Form', laporan: 'Laporan', data_survey: 'Data master', master_pertanyaan: 'Pertanyaan' };
+  const permChip = name => {
+    const m = name.match(/^survey_kepuasan_(\w+?)_(view|create|edit|delete|export|import)$/);
+    if (m) return { action: m[2], menu: SK_MENU[m[1]] || m[1] };
+    return { action: name.split('_').pop(), menu: null };
+  };
   const groupPermissions = () => {
     const groups = {};
     permissions.forEach(p => {
@@ -278,6 +285,7 @@ export default function ManajemenAkses() {
       else if (p.nama_permission.startsWith("survey_question")) key = "Survey Question";
       else if (p.nama_permission.startsWith("surveyor")) key = "Data Surveyor";
       else if (p.nama_permission.startsWith("industrial_mapping")) key = "AQPA Industrial Mapping System";
+      else if (p.nama_permission.startsWith("survey_kepuasan")) key = "Survey Kepuasan";
       
       if (!groups[key]) groups[key] = [];
       groups[key].push(p);
@@ -501,7 +509,7 @@ export default function ManajemenAkses() {
                                   <span className="text-xs text-gray-400 italic">Tidak ada aksi spesifik.</span>
                                 ) : (
                                   crudPerms.map(p => {
-                                    const action = p.nama_permission.split('_').pop();
+                                    const { action, menu: skMenu } = permChip(p.nama_permission);
                                     let colorClass = "text-gray-600 bg-white border-gray-200";
                                     const isJabPermChecked = Array.isArray(jabatanPerms) && jabatanPerms.includes(p.id);
                                     if (isJabPermChecked) {
@@ -524,7 +532,7 @@ export default function ManajemenAkses() {
                                           onChange={() => toggleJabatanPerm(p.id)}
                                           className="hidden"
                                         />
-                                        <span className="text-xs">{action.toUpperCase()}</span>
+                                        <span className="text-xs">{skMenu ? skMenu + ' · ' : ''}{action.toUpperCase()}</span>
                                       </label>
                                     );
                                   })
@@ -709,7 +717,7 @@ export default function ManajemenAkses() {
                                 <span className="text-xs text-gray-400 italic">Tidak ada aksi spesifik.</span>
                               ) : (
                                 crudPerms.map(p => {
-                                  const action = p.nama_permission.split('_').pop();
+                                  const { action, menu: skMenu } = permChip(p.nama_permission);
                                   const isJabatanAct = Array.isArray(inheritedJabatanPerms) && inheritedJabatanPerms.includes(p.id);
                                   const isDirectAct = Array.isArray(userPerms) && userPerms.includes(p.id);
                                   const isActChecked = isJabatanAct || isDirectAct;
@@ -735,7 +743,7 @@ export default function ManajemenAkses() {
                                         onChange={() => toggleUserPerm(p.id)}
                                         className="hidden"
                                       />
-                                      <span className="text-xs">{action.toUpperCase()}</span>
+                                      <span className="text-xs">{skMenu ? skMenu + ' · ' : ''}{action.toUpperCase()}</span>
                                       {isJabatanAct && !isDirectAct && (
                                         <span className="text-[9px] bg-black/10 px-1 py-0.2 rounded font-normal">🔒</span>
                                       )}

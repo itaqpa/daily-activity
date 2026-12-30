@@ -58,6 +58,7 @@ export async function surveyAccess(pool, userId) {
     canOpen: dataScopes.length > 0,
     can,
     viewAll: scope === 'ALL' && !isStaff,
+    superAdmin,
     createAll: has('form', 'create') && !isStaff && perms.survey_kepuasan_form_create === 'ALL',
   };
 }

@@ -120,7 +120,7 @@ export async function closePeriod(pool, period, userId, range) {
     if (!pending.length) { await client.query('ROLLBACK'); return null; }
     const soCount = new Set(pending.map(r => r.no_so)).size;
     const rowCount = pending.reduce((sum, r) => sum + r.n, 0);
-    const { rows: [cut] } = await client.query('INSERT INTO kepuasan_cutoffs(period,cutoff_by,so_count,row_count,cutoff_at) VALUES ($1,$2,$3,$4,COALESCE($5::timestamptz,now())) RETURNING id,cutoff_at', [period, userId, soCount, rowCount, range ? range.to + ' 23:59:59+07' : null]);
+    const { rows: [cut] } = await client.query('INSERT INTO kepuasan_cutoffs(period,cutoff_by,so_count,row_count,cutoff_at) VALUES ($1,$2,$3,$4,COALESCE($5::timestamptz,now())) RETURNING id,cutoff_at', [period, userId, soCount, rowCount, range?.at ?? null]);
     for (let i = 0; i < pending.length; i += INSERT_CHUNK) {
       const chunk = pending.slice(i, i + INSERT_CHUNK);
       await client.query('INSERT INTO kepuasan_cutoff_items(no_so,shipment,cutoff_id) SELECT *,$3::int FROM unnest($1::text[],$2::text[])', [chunk.map(r => r.no_so), chunk.map(r => r.shipment), cut.id]);
@@ -145,7 +145,7 @@ export async function autoCutoff(pool) {
       const from = y + '-' + String((q - 1) * 3 + 1).padStart(2, '0') + '-01';
       const to = iso(new Date(Date.UTC(y, q * 3, 0)));
       if (to >= today) continue;
-      await closePeriod(pool, y + ' T' + q, null, { from, to });
+      await closePeriod(pool, y + ' T' + q, null, { from, to, at: to + ' 23:59:59+07' });
     }
   }
 }
