@@ -30,10 +30,10 @@ export function ThanksCard({ form, onClose, phoneOptions = [] }) {
   const average = list => { const nums = (list || []).map(x => x.v).filter(Number.isFinite); return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null; };
   const recommend = npsValue(form);
   const subScores = [
-    ['Product', average(rep.prod), '#0f766e', '#13a89d'],
-    ['Layanan', average(rep.asp), '#1d4ed8', '#3b82f6'],
-    ['Kepuasan', rep.tot, '#b45309', '#f59e0b'],
-    ['Rekomendasi', recommend == null ? null : recommend / 2, '#15803d', '#22c55e'],
+    ['Product', average(rep.prod), '#0f766e', '#13a89d', 5],
+    ['Layanan', average(rep.asp), '#1d4ed8', '#3b82f6', 5],
+    ['Kepuasan', rep.tot, '#b45309', '#f59e0b', 5],
+    ['Rekomendasi', recommend == null ? null : recommend, '#15803d', '#22c55e', 10],
   ];
   const level = score == null ? 'Belum ada nilai' : ['Tidak puas', 'Kurang puas', 'Cukup', 'Puas', 'Sangat puas'][Math.max(0, Math.min(4, Math.round(score) - 1))];
   const [msg, setMsg] = useState('');
@@ -182,7 +182,7 @@ export function ThanksCard({ form, onClose, phoneOptions = [] }) {
           {pngData ? <img src={pngData} alt={'PNG jawaban survei '+form.customer} /> : <div className="sk-thx-png-loading">{pngError || 'Menyiapkan PNG jawaban survei…'}</div>}
         </div>
         <div className="sk-thx-side">
-          <div className="sk-thx-subscores">{subScores.map(([label, value, c1, c2]) => <div key={label} style={{ '--c1': c1, '--c2': c2 }}><span>{label}</span><b>{value == null ? '–' : value.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}<small> / 5</small></b></div>)}</div>
+          <div className="sk-thx-subscores">{subScores.map(([label, value, c1, c2, max = 5]) => <div key={label} style={{ '--c1': c1, '--c2': c2 }}><span>{label}</span><b>{value == null ? '–' : value.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}<small> / {max}</small></b></div>)}</div>
           <label>Nomor WhatsApp<select value={phoneChoice} onChange={event => { setPhoneChoice(event.target.value); setMsg(''); }}>
             {hasSavedPhone ? <option value="respondent">Nomor dari jawaban responden ({savedPhone})</option> : <option value="respondent" disabled>Nomor dari jawaban responden tidak tersedia</option>}
             {phoneOptions.map(option => <option key={option.id} value={`link:${option.id}`}>Nomor tersimpan di {option.label} ({option.phone})</option>)}

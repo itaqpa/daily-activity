@@ -27,11 +27,11 @@ export function ratings(q, v, items = []) {
     ? list(v ?? []).map((x, i) => ({ label: q.title + ' – ' + (items[i] ?? 'Item ' + (i + 1)), raw: x, score: normalized(q, x) }))
     : [{ label: q.title, raw: v, score: normalized(q, v) }];
 }
-// CSI (%) satu form: tiap pertanyaan CSI menyumbang satu nilai (rata-rata item bila per produk).
+// CSI (%) satu form: hanya dari pertanyaan kepuasan keseluruhan (bukan nilai produk/aspek CSI).
 export function csi(f) {
   const map = toMap(f.answers), parts = [];
   for (const q of f.questions || []) {
-    if (!q.csi || !isRated(q)) continue;
+    if (!isRated(q) || q.csi || q.perItem) continue;
     const mean = avg(ratings(q, map[q.id], f.items).map(r => r.score).filter(x => x !== null));
     if (mean !== null) parts.push(mean);
   }
