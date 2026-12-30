@@ -1,7 +1,14 @@
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
+import { EventEmitter } from 'node:events';
+import jwt from 'jsonwebtoken';
 import { Router } from 'express';
 import { randomBytes, randomUUID, randomInt, createHash } from 'node:crypto';
+
+// Bus perubahan data survei untuk realtime (SSE). Semua tab yang terhubung diberi tahu saat ada perubahan.
+const surveyBus = new EventEmitter();
+surveyBus.setMaxListeners(0);
+const notifyChange = () => surveyBus.emit('change', Date.now());
 import { legacyQuestions, cleanQuestions, validateAnswers, withQuestions, FACTORS } from './questions.js';
 import { surveyAccess } from './access.js';
 import { loadSales, syncSales, salesSyncInfo, closePeriod, startAutoCutoff } from './salesSource.js';
@@ -127,9 +134,21 @@ export function surveyRoutes(pool) {
       if(!claimed.rowCount){await client.query('ROLLBACK');return res.status(410).json({error:'Tautan ini sudah digunakan, diganti, atau kedaluwarsa. Minta tautan baru kepada admin.'})}
       const count=await addResponse(pool,f.id,clean,'Publik',form.questions,client);
       await client.query('COMMIT');
+      notifyChange();
       return res.json({ok:true,responseCount:count});
     }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}
     finally{client.release()}
+  });
+  // Realtime: kirim event saat data berubah. Auth lewat token query karena EventSource tak bisa kirim header.
+  r.get('/stream',(req,res)=>{
+    try{jwt.verify(String(req.query.token||''),process.env.JWT_SECRET||'rahasia_negara_aqpa')}catch{return res.sendStatus(401)}
+    res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
+    res.flushHeaders?.();
+    res.write('retry: 5000\n\n');
+    const send=ts=>res.write('event: change\ndata: '+ts+'\n\n');
+    const ping=setInterval(()=>res.write(': ping\n\n'),25000);
+    surveyBus.on('change',send);
+    req.on('close',()=>{clearInterval(ping);surveyBus.off('change',send)});
   });
   // Gambar feedback: publik tanpa login, tetapi hanya bisa dibuka dengan id acak yang tidak bisa ditebak.
   r.get('/share/:file',async(req,res)=>{
@@ -275,6 +294,7 @@ export function surveyRoutes(pool) {
   });
   r.delete('/forms/:id/links/:linkId',need('form','delete'),formVisible,async(req,res)=>{
     const result=await pool.query('UPDATE kepuasan_form_links SET revoked_at=now() WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id',[req.params.linkId,req.params.id]);
+    if(result.rowCount)notifyChange();
     res.sendStatus(result.rowCount?200:404);
   });
   r.post('/owners',need('data_survey','edit'),async(req,res)=>{
@@ -306,6 +326,7 @@ export function surveyRoutes(pool) {
     const last=new Date(Date.UTC(y,q*3,0)).getUTCDate(),range={from:`${y}-${String((q-1)*3+1).padStart(2,'0')}-01`,to:`${y}-${String(q*3).padStart(2,'0')}-${String(last).padStart(2,'0')}`};
     try{result=await closePeriod(pool,period,req.user.id,range)}catch(e){console.error('survey cutoff:',e.message);return res.status(500).json({error:'Tutup periode gagal. Pastikan migrasi 057 sudah dijalankan.'})}
     if(!result)return res.status(409).json({error:'Belum ada pengiriman baru yang perlu ditutup.'});
+    notifyChange();
     res.json(result);
   });
   r.post('/templates',superOnly,need('master_pertanyaan','edit'),async(req,res)=>{
@@ -324,6 +345,7 @@ export function surveyRoutes(pool) {
     {const error=await lockedError(f.period);if(error)return res.status(409).json({error})}
     await pool.query('INSERT INTO kepuasan_forms(id,so,customer_no,period,customer,sales,items,version) SELECT $1,$2,$3,$4,$5,$6,$7,max(version) FROM kepuasan_templates ON CONFLICT(customer_no,period) DO NOTHING',[randomUUID(),f.sos.join(', '),f.customerNo,f.period,f.customer,f.sales.join(', '),JSON.stringify(Array.isArray(req.body.items)&&req.body.items.length?cleanItems(req.body.items):f.items)]);
     const {rows:[g]}=await pool.query('SELECT id FROM kepuasan_forms WHERE customer_no=$1 AND period=$2',[f.customerNo,f.period]);
+    notifyChange();
     res.json({ok:true,id:g?.id});
   });
   r.post('/forms/:id/items',need('form','edit'),async(req,res)=>{
@@ -331,6 +353,7 @@ export function surveyRoutes(pool) {
     const items=cleanItems(req.body.items);
     if(!items.length)return res.status(400).json({error:'Minimal satu produk.'});
     const result=await pool.query('UPDATE kepuasan_forms SET items=$1 WHERE id=$2 AND answers IS NULL',[JSON.stringify(items),req.params.id]);
+    if(result.rowCount)notifyChange();
     res.sendStatus(result.rowCount?200:409);
   });
   r.post('/forms/:id/link',need('form','create'),async(req,res)=>{
@@ -346,6 +369,7 @@ export function surveyRoutes(pool) {
         await client.query('BEGIN');
         await client.query("INSERT INTO kepuasan_form_links(form_id,token_hash,token,link_code,expires_at,created_by) VALUES($1,$2,$3,$4,now()+interval '30 days',$5)",[req.params.id,hash(token),token,code,req.user.id]);
         await client.query('COMMIT');
+        notifyChange();
         return res.json({token,code,expiresInDays:30});
       }catch(e){await client.query('ROLLBACK').catch(()=>{});if(e.code!=='23505')throw e}
       finally{client.release()}
@@ -373,6 +397,7 @@ export function surveyRoutes(pool) {
     const phone=digits?digits.replace(/^0/,'62'):null;
     const {rows:[link]}=await pool.query("UPDATE kepuasan_form_links SET message_sent_at=now(),message_reminder_at=now()+interval '7 days',message_phone=COALESCE($3,message_phone) WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() RETURNING id,message_sent_at,message_reminder_at,message_phone",[req.params.linkId,req.params.id,phone]);
     if(!link)return res.status(409).json({error:'Link sudah tidak aktif. Pengingat tidak dapat dijadwalkan.'});
+    notifyChange();
     res.json({ok:true,...link});
   });
   r.get('/forms/:id/input',need('form','create'),async(req,res)=>{
@@ -391,6 +416,9 @@ export function surveyRoutes(pool) {
     res.json({responses:rows,questions:withQuestions(f).questions,items:f.items});
   });
   r.post('/forms/:id/share',formVisible,async(req,res)=>{
+    const {rows:[fp]}=await pool.query('SELECT period FROM kepuasan_forms WHERE id=$1',[req.params.id]);
+    const locked=fp&&await lockedError(fp.period);
+    if(locked)return res.status(409).json({error:locked});
     const match=String(req.body?.data||'').match(/^data:image\/png;base64,(.+)$/);
     if(!match)return res.status(400).json({error:'Gambar PNG tidak valid.'});
     const buffer=Buffer.from(match[1],'base64');
@@ -409,6 +437,7 @@ export function surveyRoutes(pool) {
     if(!clean)return res.sendStatus(400);
     if(!(await canTouchForm(req,f)))return res.sendStatus(403);
     const count=await addResponse(pool,f.id,clean,'Manual',form.questions);
+    notifyChange();
     res.json({ok:true,responseCount:count});
   });
   return r;
