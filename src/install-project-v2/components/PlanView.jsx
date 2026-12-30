@@ -561,7 +561,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
               <div className={`rounded-xl border p-3 grid grid-cols-2 sm:grid-cols-4 gap-3 divide-y sm:divide-y-0 sm:divide-x ${dark ? 'divide-slate-800' : 'divide-slate-200'} ${innerCardCls}`}>
                 <div className="px-2">
                   <div className="text-[11px] text-slate-400 mb-1">Mulai Rencana</div>
-                  <input
+                  <input disabled={isPlanLocked}
                     type="date"
                     value={p.reg?.estStart || ''}
                     onChange={(e) => persistProject({ ...p, reg: { ...p.reg, estStart: e.target.value } })}
@@ -571,7 +571,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                 <div className="px-2 pt-2 sm:pt-0">
                   <div className="text-[11px] text-slate-400 mb-1">Durasi Rencana</div>
                   <div className="flex items-center gap-1.5">
-                    <input
+                    <input disabled={isPlanLocked}
                       type="number"
                       min="1"
                       value={p.reg?.estDays || 30}
@@ -623,7 +623,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
+                    <button disabled={isPlanLocked}
                       type="button"
                       onClick={() => {
                         setOpenSec((s) => ({ ...s, items: true }));
@@ -641,12 +641,12 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                 {openSec.items && (
                   <>
 
-                {showAddForm && (
+                {showAddForm && !isPlanLocked && (
                   <div className={`px-4 pb-4 pt-2 border-t space-y-3 ${dark ? 'border-slate-800' : 'border-slate-100'}`}>
                     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-2.5">
                       <label className="block text-xs space-y-1 xl:col-span-2">
                         <span className="text-slate-400">Produk</span>
-                        <select
+                        <select disabled={isPlanLocked}
                           value={newLine.product}
                           onChange={(e) => setNewLine({ ...newLine, product: e.target.value })}
                           className={`w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none ${inputCls}`}
@@ -658,7 +658,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                       </label>
                       <label className="block text-xs space-y-1">
                         <span className="text-slate-400">Area</span>
-                        <input
+                        <input disabled={isPlanLocked}
                           type="text"
                           placeholder="cth: Boiler Unit 1"
                           value={newLine.area}
@@ -669,7 +669,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                       <div className="grid grid-cols-2 gap-2">
                         <label className="block text-xs space-y-1">
                           <span className="text-slate-400">Qty</span>
-                          <input
+                          <input disabled={isPlanLocked}
                             type="number"
                             min="0"
                             step="any"
@@ -680,7 +680,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                         </label>
                         <label className="block text-xs space-y-1">
                           <span className="text-slate-400">Satuan</span>
-                          <select
+                          <select disabled={isPlanLocked}
                             value={newLine.satuan}
                             onChange={(e) => setNewLine({ ...newLine, satuan: e.target.value })}
                             className={`w-full px-1.5 py-1.5 rounded-lg border text-xs outline-none ${inputCls}`}
@@ -691,7 +691,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                       </div>
                       <label className="block text-xs space-y-1">
                         <span className="text-slate-400">Mulai</span>
-                        <input
+                        <input disabled={isPlanLocked}
                           type="date"
                           value={newLine.start}
                           onChange={(e) => setNewLine({ ...newLine, start: e.target.value })}
@@ -700,7 +700,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                       </label>
                       <label className="block text-xs space-y-1">
                         <span className="text-slate-400">Lama (hari)</span>
-                        <input
+                        <input disabled={isPlanLocked}
                           type="number"
                           min="1"
                           value={newLine.days}
@@ -715,7 +715,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                         {masterJobs.map((j) => {
                           const on = !newLine.skip.includes(j.id);
                           return (
-                            <button
+                            <button disabled={isPlanLocked}
                               key={j.id}
                               type="button"
                               onClick={() => {
@@ -737,7 +737,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                         })}
                       </div>
 
-                      <button
+                      <button disabled={isPlanLocked}
                         type="button"
                         onClick={handleAddLine}
                         className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shrink-0 ${
@@ -752,7 +752,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                 )}
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                    <button
+                    <button disabled={isPlanLocked}
                       type="button"
                       onClick={bobotRata}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
@@ -761,7 +761,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                     >
                       Bagi rata
                     </button>
-                    <button
+                    <button disabled={isPlanLocked}
                       type="button"
                       onClick={bobotAuto}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
@@ -814,7 +814,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                   min="0"
                                   max="100"
                                   step="any"
-                                  disabled={budget <= 0}
+                                  disabled={isPlanLocked || (budget <= 0)}
                                   value={val > 0 ? sharePct : ''}
                                   placeholder="0"
                                   onChange={(e) => {
@@ -835,7 +835,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                               <span className="text-slate-400">Anggaran Rencana</span>
                               <div className={`flex items-center rounded-lg border px-2 py-1 ${inputCls}`}>
                                 <span className="text-[10px] font-mono text-slate-400 mr-1 shrink-0">Rp</span>
-                                <input
+                                <input disabled={isPlanLocked}
                                   type="text"
                                   inputMode="numeric"
                                   value={(p.costPlan || {})[k] ? Math.round(num((p.costPlan || {})[k])).toLocaleString('id-ID') : ''}
@@ -900,7 +900,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                 <td className="py-2.5 px-1.5 font-mono font-bold whitespace-nowrap">{l.code}</td>
                                 <td className="py-2 px-1.5 min-w-[160px] xl:min-w-[220px]">
                                   <div className="flex flex-col xl:flex-row gap-1.5">
-                                    <select
+                                    <select disabled={isPlanLocked}
                                       value={l.product}
                                       onChange={(e) => updateLine(l.id, { product: e.target.value })}
                                       title={l.product}
@@ -910,7 +910,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                         <option key={pr.id} value={pr.name} title={pr.name}>{pr.code}</option>
                                       ))}
                                     </select>
-                                    <input
+                                    <input disabled={isPlanLocked}
                                       type="text"
                                       placeholder="Area..."
                                       value={l.area}
@@ -921,7 +921,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                 </td>
                                 <td className="py-2 px-1.5 whitespace-nowrap">
                                   <div className="flex items-center gap-1">
-                                    <input
+                                    <input disabled={isPlanLocked}
                                       type="number"
                                       min="0"
                                       step="any"
@@ -929,7 +929,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                       onChange={(e) => updateLine(l.id, { qty: num(e.target.value) }, true)}
                                       className={`w-14 px-1.5 py-1 rounded-md border text-xs outline-none ${inputCls}`}
                                     />
-                                    <select
+                                    <select disabled={isPlanLocked}
                                       value={l.satuan}
                                       onChange={(e) => updateLine(l.id, { satuan: e.target.value })}
                                       className={`px-1.5 py-1 rounded-md border text-xs outline-none ${inputCls}`}
@@ -939,7 +939,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                   </div>
                                 </td>
                                 <td className="py-1.5 px-1.5 whitespace-nowrap">
-                                  <input
+                                  <input disabled={isPlanLocked}
                                     type="number"
                                     min="0"
                                     max="100"
@@ -951,13 +951,13 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                 </td>
                                 <td className="py-2 px-1.5 min-w-[260px]">
                                   <div className="flex items-center gap-1.5">
-                                    <input
+                                    <input disabled={isPlanLocked}
                                       type="date"
                                       value={l.start}
                                       onChange={(e) => updateLine(l.id, { start: e.target.value })}
                                       className={`px-1.5 py-1 rounded-md border text-[11px] outline-none shrink-0 ${inputCls}`}
                                     />
-                                    <input
+                                    <input disabled={isPlanLocked}
                                       type="number"
                                       min="1"
                                       value={l.days}
@@ -990,7 +990,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                   </button>
                                 </td>
                                 <td className="py-2 px-1.5 whitespace-nowrap text-right">
-                                  <button
+                                  <button disabled={isPlanLocked}
                                     type="button"
                                     onClick={() => duplicateLine(l)}
                                     className="p-1 text-sky-400 hover:opacity-80 cursor-pointer"
@@ -998,7 +998,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                   >
                                     <Copy className="w-3.5 h-3.5" />
                                   </button>
-                                  <button
+                                  <button disabled={isPlanLocked}
                                     type="button"
                                     onClick={() => deleteLine(l.id)}
                                     className="p-1 text-rose-400 hover:opacity-80 cursor-pointer ml-0.5"
@@ -1038,7 +1038,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                             Total: {fmtPct(jobSum, 1)}
                                           </span>
                                           {!jobOk && (
-                                            <button
+                                            <button disabled={isPlanLocked}
                                               type="button"
                                               onClick={() => updateLine(l.id, { jobs: normJobs(l.jobs || []) })}
                                               className={`px-2 py-0.5 rounded-md text-[11px] font-medium border cursor-pointer ${
@@ -1064,7 +1064,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                               <div className="flex items-center justify-between gap-1.5">
                                                 <div className="flex items-center gap-1 min-w-0 flex-1">
                                                   <span className="text-slate-400 font-mono text-[11px] shrink-0">{jIdx + 1}.</span>
-                                                  <input
+                                                  <input disabled={isPlanLocked}
                                                     type="text"
                                                     value={j.name}
                                                     onChange={(e) => {
@@ -1077,7 +1077,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                                   />
                                                 </div>
                                                 {(l.jobs || []).length > 1 && (
-                                                  <button
+                                                  <button disabled={isPlanLocked}
                                                     type="button"
                                                     onClick={() => {
                                                       const nextJobs = l.jobs.filter((x) => x.id !== j.id);
@@ -1098,7 +1098,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                                   />
                                                 </div>
                                                 <div className={`inline-flex items-center rounded-lg border px-2 py-0.5 shrink-0 ${inputCls}`}>
-                                                  <input
+                                                  <input disabled={isPlanLocked}
                                                     type="number"
                                                     min="0"
                                                     max="100"
@@ -1125,7 +1125,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                           {masterJobs
                                             .filter((mj) => !(l.jobs || []).some((j) => j.id === mj.id || j.name.toLowerCase() === mj.name.toLowerCase()))
                                             .map((mj) => (
-                                              <button
+                                              <button disabled={isPlanLocked}
                                                 key={mj.id}
                                                 type="button"
                                                 onClick={() => {
@@ -1141,14 +1141,14 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                             ))}
                                         </div>
                                         <div className="flex items-center gap-1.5 ml-auto">
-                                          <input
+                                          <input disabled={isPlanLocked}
                                             type="text"
                                             placeholder="Tambah tahap opsional..."
                                             value={customJobNames[l.id] || ''}
                                             onChange={(e) => setCustomJobNames({ ...customJobNames, [l.id]: e.target.value })}
                                             className={`w-44 sm:w-52 px-2.5 py-1 rounded-lg border text-xs outline-none ${inputCls}`}
                                           />
-                                          <button
+                                          <button disabled={isPlanLocked}
                                             type="button"
                                             onClick={() => {
                                               const nm = (customJobNames[l.id] || '').trim();
@@ -1195,7 +1195,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                       </p>
                     </div>
                   </button>
-                  <button
+                  <button disabled={isPlanLocked}
                     type="button"
                     onClick={() => {
                       setOpenSec((s) => ({ ...s, mp: true }));
@@ -1247,18 +1247,18 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                         >
                           <label className="block text-[10px] space-y-0.5">
                             <span className="text-slate-400">Nama manpower</span>
-                            <input type="text" value={r.name || ''} placeholder="Nama sesuai roster plan..." onChange={(e) => updateMpPlan(r.id, { name: e.target.value }, true)} className={`w-full px-2 py-1 rounded-lg border text-xs outline-none ${inputCls}`} />
+                            <input disabled={isPlanLocked} type="text" value={r.name || ''} placeholder="Nama sesuai roster plan..." onChange={(e) => updateMpPlan(r.id, { name: e.target.value }, true)} className={`w-full px-2 py-1 rounded-lg border text-xs outline-none ${inputCls}`} />
                           </label>
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 flex-1 min-w-0">
-                              <select
+                              <select disabled={isPlanLocked}
                                 value={r.source}
                                 onChange={(e) => updateMpPlan(r.id, { source: e.target.value })}
                                 className={`px-2 py-1 rounded-lg border text-xs outline-none ${inputCls}`}
                               >
                                 {SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
                               </select>
-                              <select
+                              <select disabled={isPlanLocked}
                                 value={r.level}
                                 onChange={(e) => updateMpPlan(r.id, { level: e.target.value })}
                                 className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-xs outline-none ${inputCls}`}
@@ -1268,7 +1268,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                 ))}
                               </select>
                             </div>
-                            <button type="button" onClick={() => deleteMpPlan(r.id)} className="p-1.5 text-rose-400 cursor-pointer shrink-0" title="Hapus">
+                            <button disabled={isPlanLocked} type="button" onClick={() => deleteMpPlan(r.id)} className="p-1.5 text-rose-400 cursor-pointer shrink-0" title="Hapus">
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
@@ -1276,7 +1276,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                           <div className="grid grid-cols-2 gap-2">
                             <label className="block text-[10px] space-y-0.5">
                               <span className="text-slate-400">Hari Kerja</span>
-                              <input
+                              <input disabled={isPlanLocked}
                                 type="number"
                                 min="1"
                                 value={r.days}
@@ -1340,9 +1340,9 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                       ) : (
                         mpRows.map((r) => (
                           <tr key={r.id}>
-                            <td className="py-2 px-2"><input type="text" value={r.name || ''} placeholder="Nama manpower" onChange={(e) => updateMpPlan(r.id, { name: e.target.value }, true)} className={`w-36 px-2 py-1.5 rounded-lg border text-xs outline-none ${inputCls}`} /></td>
+                            <td className="py-2 px-2"><input disabled={isPlanLocked} type="text" value={r.name || ''} placeholder="Nama manpower" onChange={(e) => updateMpPlan(r.id, { name: e.target.value }, true)} className={`w-36 px-2 py-1.5 rounded-lg border text-xs outline-none ${inputCls}`} /></td>
                             <td className="py-2 px-2">
-                              <select
+                              <select disabled={isPlanLocked}
                                 value={r.source}
                                 onChange={(e) => updateMpPlan(r.id, { source: e.target.value })}
                                 className={`px-2 py-1.5 rounded-lg border text-xs outline-none ${inputCls}`}
@@ -1351,7 +1351,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                               </select>
                             </td>
                             <td className="py-2 px-2">
-                              <select
+                              <select disabled={isPlanLocked}
                                 value={r.level}
                                 onChange={(e) => updateMpPlan(r.id, { level: e.target.value })}
                                 className={`px-2 py-1.5 rounded-lg border text-xs outline-none ${inputCls}`}
@@ -1362,7 +1362,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                               </select>
                             </td>
                             <td className="py-2 px-2">
-                              <input
+                              <input disabled={isPlanLocked}
                                 type="number"
                                 min="1"
                                 value={r.days}
@@ -1375,7 +1375,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                             <td className="py-2 px-2 text-right font-mono">{fmtNum(r.mandays)}</td>
                             <td className={`py-2 px-2 text-right font-mono font-semibold ${dark ? 'text-cyan-300' : 'text-sky-700'}`}>{fmtRp(r.cost)}</td>
                             <td className="py-2 px-2 text-right">
-                              <button type="button" onClick={() => deleteMpPlan(r.id)} className="text-rose-400 hover:opacity-80 cursor-pointer p-1">
+                              <button disabled={isPlanLocked} type="button" onClick={() => deleteMpPlan(r.id)} className="text-rose-400 hover:opacity-80 cursor-pointer p-1">
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </td>
@@ -1495,7 +1495,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                   min="0"
                                   max="100"
                                   step="any"
-                                  disabled={budget <= 0}
+                                  disabled={isPlanLocked || (budget <= 0)}
                                   value={val > 0 ? sharePct : ''}
                                   placeholder="0"
                                   onChange={(e) => {
@@ -1516,7 +1516,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                               <span className="text-slate-400">Anggaran Rencana</span>
                               <div className={`flex items-center rounded-lg border px-2 py-1 ${inputCls}`}>
                                 <span className="text-[10px] font-mono text-slate-400 mr-1 shrink-0">Rp</span>
-                                <input
+                                <input disabled={isPlanLocked}
                                   type="text"
                                   inputMode="numeric"
                                   value={(p.costPlan || {})[k] ? Math.round(num((p.costPlan || {})[k])).toLocaleString('id-ID') : ''}
@@ -1583,7 +1583,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                                     min="0"
                                     max="100"
                                     step="any"
-                                    disabled={budget <= 0}
+                                    disabled={isPlanLocked || (budget <= 0)}
                                     title={budget <= 0 ? 'Isi Budget Project terlebih dahulu untuk menghitung dari %' : 'Isi % dari budget'}
                                     value={val > 0 ? sharePct : ''}
                                     placeholder="0"
@@ -1608,7 +1608,7 @@ function PlanViewInner({ inline = false, onClose, onSavedBaseline, dark, project
                               ) : (
                                 <div className={`inline-flex items-center rounded-lg border px-2.5 py-1.5 w-44 ${inputCls}`}>
                                   <span className="text-[11px] font-mono text-slate-400 mr-1.5 shrink-0">Rp</span>
-                                  <input
+                                  <input disabled={isPlanLocked}
                                     type="text"
                                     inputMode="numeric"
                                     value={(p.costPlan || {})[k] ? Math.round(num((p.costPlan || {})[k])).toLocaleString('id-ID') : ''}
