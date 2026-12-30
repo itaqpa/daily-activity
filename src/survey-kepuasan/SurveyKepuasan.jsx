@@ -414,7 +414,7 @@ export default function SurveyKepuasan(){
   return <div className={'sk sk-shell'+(dark?' dark':'')+(page==='Form survei'&&view&&pmode==='cetak'?' sk-print-preview':'')}>
     <header className="sk-topbar">
       <div className="sk-topbar-brand"><img className="sk-logo-img" src="/logo/driver-apps-icon.png" alt="AQPA"/><span className="sk-logo-text">Survey Kepuasan<small>AQPA Indonesia</small></span></div>
-      <nav className="sk-topbar-nav" aria-label="Menu Survey Kepuasan">{pages.filter(([p])=>{const m={Dashboard:'dashboard','Form survei':'form',Laporan:'laporan','Data master':'data_survey','Master pertanyaan':'master_pertanyaan'}[p];return !!can[m]?.view&&(m==='master_pertanyaan'?isSurveySuperAdmin(authUser):true)&&(m!=='form'||isSurveySuperAdmin(authUser))}).map(([p,Icon])=>
+      <nav className="sk-topbar-nav" aria-label="Menu Survey Kepuasan">{pages.filter(([p])=>{const m={Dashboard:'dashboard','Form survei':'form',Laporan:'laporan','Data master':'data_survey','Master pertanyaan':'master_pertanyaan'}[p];return !!can[m]?.view&&(m==='master_pertanyaan'?isSurveySuperAdmin(authUser):true)}).map(([p,Icon])=>
         <button key={p} aria-current={p===page?'page':undefined} onClick={()=>go(p)}><Icon size={15}/><span>{p==='Dashboard'?'Ringkasan':p==='Data master'?'Data master':p==='Laporan'?'Laporan':p==='Master pertanyaan'?'Pertanyaan':p}</span></button>)}</nav>
       <div className="sk-topbar-right">
         <button className="sk-topbar-icon" title={dark?'Mode terang':'Mode gelap'} aria-label={dark?'Mode terang':'Mode gelap'} onClick={toggleDark}>{dark?<Sun size={16}/>:<Moon size={16}/>}</button>
@@ -552,7 +552,7 @@ export default function SurveyKepuasan(){
     </div>
 
     {expiring.length>0&&<section className="sk-panel sk-warn"><div className="sk-title"><div><h2>⚠ Tautan segera berakhir</h2><p>{expiring.length} tautan dalam 14 hari atau sudah kedaluwarsa.</p></div></div>
-      <div className="sk-warnlist">{expiring.slice(0,8).map(f=>{const d=daysLeft(f);return <div className="sk-warnrow" key={f.id}><div><b>{f.customer}</b><small>{f.customer_no} · {f.sales} · {f.period}</small></div><span className={'sk-cd '+(d<=7?'bad':'warn')}>{d<=0?'Kedaluwarsa':d+' hari lagi'}</span>{isSurveySuperAdmin(authUser)&&<button onClick={()=>{const row=all.find(r=>r.customerNo===f.customer_no&&r.period===f.period);if(row)openView({x:row,f})}}>Buka</button>}</div>})}</div>
+      <div className="sk-warnlist">{expiring.slice(0,8).map(f=>{const d=daysLeft(f);return <div className="sk-warnrow" key={f.id}><div><b>{f.customer}</b><small>{f.customer_no} · {f.sales} · {f.period}</small></div><span className={'sk-cd '+(d<=7?'bad':'warn')}>{d<=0?'Kedaluwarsa':d+' hari lagi'}</span><button onClick={()=>{const row=all.find(r=>r.customerNo===f.customer_no&&r.period===f.period);if(row)openView({x:row,f})}}>Buka</button></div>})}</div>
       {expiring.length>8&&<p className="sk-note">+{expiring.length-8} lainnya di Form survei.</p>}</section>}
     </>;
   })()}</>}
