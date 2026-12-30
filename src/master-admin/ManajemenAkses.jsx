@@ -257,7 +257,7 @@ export default function ManajemenAkses() {
   };
 
   // survey_kepuasan_<menu>_<aksi> -> { menu, action } agar chip tidak sama semua (CREATE, EDIT, ...)
-  const SK_MENU = { dashboard: 'Ringkasan', form: 'Form', laporan: 'Laporan', data_survey: 'Data Survey', master_pertanyaan: 'Pertanyaan' };
+  const SK_MENU = { dashboard: 'Ringkasan', form: 'Form', laporan: 'Laporan', data_survey: 'Data master', master_pertanyaan: 'Pertanyaan' };
   const permChip = name => {
     const m = name.match(/^survey_kepuasan_(\w+?)_(view|create|edit|delete|export|import)$/);
     if (m) return { action: m[2], menu: SK_MENU[m[1]] || m[1] };
