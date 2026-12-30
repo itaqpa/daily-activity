@@ -18,9 +18,12 @@ export async function request(path, body) {
 const blank=(q,items)=>q.type==='choice'&&q.mode==='multi'?[]:(q.type==='scale'||q.type==='desc')&&q.perItem?items.map(()=> ''):'';
 export function initialAnswers(questions,items){return Object.fromEntries(questions.filter(q=>q.type!=='section').map(q=>[q.id,blank(q,items)]))}
 const filled=v=>Array.isArray(v)?v.length>0&&v.every(x=>x!==''):v!==''&&v!=null;
+// Warna per nilai: 5 emas, 4 hijau, 3 orange, 2 kuning, 1 merah.
+const RATING_COLORS={5:'#d4af37',4:'#22c55e',3:'#f97316',2:'#eab308',1:'#ef4444'};
 const tone=(q,v)=>{
-  if(q.type==='nps')return v<7?'#bf6444':v<9?'#b08a3e':'#2a7a70';
-  const r=Number(v)/q.max;return r<=.41?'#bf6444':r<=.61?'#b08a3e':'#2a7a70';
+  if(q.type==='nps')return RATING_COLORS[Math.max(1,Math.min(5,Math.ceil(Number(v)/2)))];
+  const lvl=Math.max(1,Math.min(5,Math.round(Number(v)/q.max*5)));
+  return RATING_COLORS[lvl];
 };
 function Dots({q,value,onChange,name,label,disabled=false}){
   const vals=q.type==='nps'?Array.from({length:11},(_,i)=>String(i)):Array.from({length:q.max-q.min+1},(_,i)=>String(q.min+i));
@@ -73,13 +76,16 @@ function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
   else ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} value={value} onChange={e=>onChange?.(e.target.value)}/>;
   return <fieldset data-k={q.id} className={cls}>{label}{q.type==='choice'&&q.mode==='multi'&&!solo&&<small className="hint">Pilih maksimal {q.max}</small>}{ctl}</fieldset>;
 }
-// Cincin luar berganti logam sesuai nilai kepuasan: emas (tinggi), perak (sedang), perunggu (1-2).
+// Cincin luar mengikuti warna nilai kepuasan: 5 emas, 4 hijau, 3 orange, 2 kuning, 1 merah.
 const RING_METALS={
-  gold:['#fff6da','#d4af37','#f7e7a8','#b8860b'],
-  silver:['#eef3f1','#8fa9a3','#dfe8e5','#76928b'],
-  bronze:['#f6ddc1','#b5703a','#e7bd92','#8a5327'],
+  5:['#fff6da','#d4af37','#f7e7a8','#b8860b'],
+  4:['#e8fbef','#22c55e','#bbf7d0','#15803d'],
+  3:['#fff0e2','#f97316','#fed7aa','#c2410c'],
+  2:['#fef9e0','#eab308','#fef08a','#a16207'],
+  1:['#fde8e8','#ef4444','#fecaca','#b91c1c'],
+  0:['#eef3f1','#8fa9a3','#dfe8e5','#76928b'],
 };
-function metalFor(score){return score==null?'silver':score>=4?'gold':score>=2?'silver':'bronze';}
+function metalFor(score){return score==null?0:Math.max(1,Math.min(5,Math.round(score)));}
 function Gasket({done,total,score}){
   const n=Math.max(total,1),a=43,z=80,st=(z-a)/n,metal=metalFor(score),[c0,c1,c2,c3]=RING_METALS[metal],gid='qfmt-'+metal;
   return <svg className="qf2-ring" viewBox="0 0 220 220" role="img" aria-label={'Terisi '+done+' dari '+total}><defs><linearGradient id={gid} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={c0}/><stop offset=".45" stopColor={c1}/><stop offset=".7" stopColor={c2}/><stop offset="1" stopColor={c3}/></linearGradient></defs>
