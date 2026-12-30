@@ -3,7 +3,8 @@ import { Check, Copy, Download, Image as ImageIcon, MessageCircle } from 'lucide
 import html2canvas from 'html2canvas';
 import { apiUrl } from '../api';
 import { AnswerForm } from './form';
-import { toMap, ratings, isRated, periodLabel } from './scoring';
+import { toMap, ratings, isRated, periodLabel, npsValue } from './scoring';
+import { analyze } from './report';
 
 function averageScore(form) {
   const map = toMap(form.answers);
@@ -24,6 +25,16 @@ function respondentPhone(form) {
 
 export function ThanksCard({ form, onClose, phoneOptions = [] }) {
   const score = averageScore(form);
+  // Nilai per bagian untuk satu responden, memakai cara hitung yang sama dengan Ringkasan.
+  const rep = analyze([form]);
+  const average = list => { const nums = (list || []).map(x => x.v).filter(Number.isFinite); return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null; };
+  const recommend = npsValue(form);
+  const subScores = [
+    ['Product', average(rep.prod), '#0f766e', '#13a89d'],
+    ['Layanan', average(rep.asp), '#1d4ed8', '#3b82f6'],
+    ['Kepuasan', rep.tot, '#b45309', '#f59e0b'],
+    ['Rekomendasi', recommend == null ? null : recommend / 2, '#15803d', '#22c55e'],
+  ];
   const level = score == null ? 'Belum ada nilai' : ['Tidak puas', 'Kurang puas', 'Cukup', 'Puas', 'Sangat puas'][Math.max(0, Math.min(4, Math.round(score) - 1))];
   const [msg, setMsg] = useState('');
   const [caption, setCaption] = useState('');
@@ -36,11 +47,34 @@ export function ThanksCard({ form, onClose, phoneOptions = [] }) {
   const [pngData, setPngData] = useState('');
   const [pngBlob, setPngBlob] = useState(null);
   const [pngError, setPngError] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
   const formRef = useRef(null);
   const period = periodLabel(form.period);
-  const defaultCaption = `Yth. ${form.customer},\n\nTerima kasih telah meluangkan waktu untuk mengisi Survei Kepuasan Pelanggan kami. Kami merasa terhormat atas kepercayaan dan masukan yang telah Bapak/Ibu berikan.\n\nMasukan tersebut sangat berarti bagi kami. Kami akan terus memperbaiki kualitas produk dan layanan AQPA Indonesia agar dapat memenuhi kebutuhan Bapak/Ibu dengan lebih baik.\n\nSalam hangat,\nAQPA Indonesia`;
+  const baseCaption = `Yth. ${form.customer},\n\nTerima kasih telah meluangkan waktu untuk mengisi Survei Kepuasan Pelanggan kami. Kami merasa terhormat atas kepercayaan dan masukan yang telah Bapak/Ibu berikan.\n\nMasukan tersebut sangat berarti bagi kami. Kami akan terus memperbaiki kualitas produk dan layanan AQPA Indonesia agar dapat memenuhi kebutuhan Bapak/Ibu dengan lebih baik.\n\nSalam hangat,\nAQPA Indonesia`;
+  const defaultCaption = imageUrl ? baseCaption + '\n\n' + imageUrl : baseCaption;
 
   useEffect(() => { if (!captionEdited) setCaption(defaultCaption); }, [defaultCaption, captionEdited]);
+
+  // Link gambar dibuat begitu PNG siap, lalu langsung masuk ke pesan.
+  useEffect(() => {
+    if (!pngData) return;
+    let live = true;
+    (async () => {
+      try {
+        const response = await fetch(apiUrl('survey-kepuasan/forms/' + form.id + '/share'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data: pngData, responseId: form.feedbackResponseId || null }),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.path) throw new Error(result.error || 'Link gambar gagal dibuat.');
+        if (live) setImageUrl(new URL(apiUrl(result.path), location.href).href);
+      } catch (error) {
+        if (live) setMsg(error.message || 'Link gambar gagal dibuat.');
+      }
+    })();
+    return () => { live = false; };
+  }, [pngData, form.id, form.feedbackResponseId]);
 
   const png = async () => {
     if (!formRef.current) throw new Error('Pratinjau jawaban belum siap.');
@@ -55,7 +89,11 @@ export function ThanksCard({ form, onClose, phoneOptions = [] }) {
       const qf2 = element.querySelector('.qf2');
       // html2canvas can under-measure the last compact fields by a few pixels,
       // especially when web fonts finish loading during the capture.
-      const height = Math.max(element.scrollHeight, qf2?.scrollHeight || 0, qf2?.querySelector('form')?.scrollHeight || 0, qf2?.querySelector('aside')?.scrollHeight || 0) + 120;
+      // Ukur sampai elemen terbawah isi form, karena scrollHeight bisa tertahan oleh tinggi layout di layar.
+      const top = element.getBoundingClientRect().top;
+      // Tinggi = dasar grid form (panel hijau ikut sampai dasar ini), tanpa ruang tambahan di bawah.
+      const contentBottom = qf2 ? qf2.getBoundingClientRect().bottom - top : 0;
+      const height = Math.ceil(Math.max(contentBottom, qf2?.querySelector('form')?.scrollHeight || 0));
       return await html2canvas(element, {
         scale: 2,
         width: 1180,
@@ -107,7 +145,7 @@ export function ThanksCard({ form, onClose, phoneOptions = [] }) {
     catch { setMsg('Browser ini tidak bisa menyalin teks. Blok caption, lalu tekan Ctrl+C.'); }
   };
   const shareWhatsApp = async () => {
-    if (!pngBlob) { setMsg('PNG jawaban belum siap. Coba lagi sebentar.'); return; }
+    if (!pngBlob || !imageUrl) { setMsg('PNG dan linknya belum siap. Coba lagi sebentar.'); return; }
     const rawPhone = phoneChoice === 'respondent'
       ? savedPhone
       : phoneChoice.startsWith('link:')
@@ -116,29 +154,12 @@ export function ThanksCard({ form, onClose, phoneOptions = [] }) {
     let digits = rawPhone.replace(/\D/g, '');
     if (digits.startsWith('0')) digits = '62' + digits.slice(1);
     if (digits.length < 9 || digits.length > 15) { setMsg('Masukkan nomor WhatsApp yang valid (9–15 digit).'); return; }
-    // Buka tab saat masih dalam klik pengguna agar browser tidak memblokir popup
-    // setelah proses upload selesai. WhatsApp menerima URL gambar lewat teks chat.
+    // Buka tab saat masih dalam klik pengguna agar browser tidak memblokir popup.
     const popup = window.open('about:blank', '_blank');
-    setMsg('Mengunggah PNG dan menyiapkan WhatsApp…');
+    setMsg('Menyiapkan WhatsApp…');
     try {
-      const filename = 'Jawaban survei ' + form.customer.replace(/[\\/:*?"<>|]/g, ' ') + '.png';
-      const response = await fetch(apiUrl('survey-engine/upload-photo'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data: pngData,
-          filename,
-          category: 'feedback',
-          noSurvey: form.id || 'feedback',
-          user: form.customer || 'customer',
-          productCode: 'survey-answer',
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.url || !/^https?:\/\//i.test(result.url)) {
-        throw new Error('PNG belum mendapat URL publik. Coba lagi atau gunakan Unduh PNG.');
-      }
-      const message = `${caption.trim()}\n\n${result.url}`;
+      // Link gambar sudah tertulis di pesan; yang dikirim adalah isi pesan apa adanya.
+      const message = caption.trim();
       const whatsappUrl = `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
       if (popup && !popup.closed) {
         popup.opener = null;
@@ -161,7 +182,7 @@ export function ThanksCard({ form, onClose, phoneOptions = [] }) {
           {pngData ? <img src={pngData} alt={'PNG jawaban survei '+form.customer} /> : <div className="sk-thx-png-loading">{pngError || 'Menyiapkan PNG jawaban survei…'}</div>}
         </div>
         <div className="sk-thx-side">
-          <div className="sk-thx-score"><strong>{score == null ? '–' : score.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</strong><span><b>{level}</b>Nilai rata-rata jawaban. PNG di kiri menampilkan isian form responden.</span></div>
+          <div className="sk-thx-subscores">{subScores.map(([label, value, c1, c2]) => <div key={label} style={{ '--c1': c1, '--c2': c2 }}><span>{label}</span><b>{value == null ? '–' : value.toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}<small> / 5</small></b></div>)}</div>
           <label>Nomor WhatsApp<select value={phoneChoice} onChange={event => { setPhoneChoice(event.target.value); setMsg(''); }}>
             {hasSavedPhone ? <option value="respondent">Nomor dari jawaban responden ({savedPhone})</option> : <option value="respondent" disabled>Nomor dari jawaban responden tidak tersedia</option>}
             {phoneOptions.map(option => <option key={option.id} value={`link:${option.id}`}>Nomor tersimpan di {option.label} ({option.phone})</option>)}
@@ -169,12 +190,12 @@ export function ThanksCard({ form, onClose, phoneOptions = [] }) {
           </select></label>
           {phoneChoice === 'other' && <label>Masukkan nomor WhatsApp<input type="tel" inputMode="tel" placeholder="08xxxxxxxxxx atau 62xxxxxxxxxx" value={otherPhone} onChange={event => { setOtherPhone(event.target.value); setMsg(''); }} /></label>}
           <label>Pesan WhatsApp<textarea rows={6} value={caption} onChange={event => { setCaption(event.target.value); setCaptionEdited(true); setMsg(''); }} /></label>
-          <div className="sk-thx-share-note">Saat menekan tombol kirim, PNG diunggah dan WhatsApp dibuka ke nomor pilihan dengan pesan serta tautan PNG. Periksa preview, lalu tekan Kirim di WhatsApp.</div>
+          <div className="sk-thx-share-note">Tautan gambar sudah ada di pesan. Pilih nomor, periksa pesan, lalu tekan Kirim via WhatsApp.</div>
           <div className="sk-thx-btn">
             <button type="button" className="sk-btn-primary" onClick={copyImage} disabled={!pngBlob}>{msg === 'gambar' ? <><Check size={15} /> Tersalin</> : <><ImageIcon size={15} /> Salin PNG</>}</button>
             <button type="button" onClick={copyText}>{msg === 'teks' ? <><Check size={15} /> Tersalin</> : <><Copy size={15} /> Salin teks</>}</button>
             <button type="button" onClick={save} disabled={!pngData}><Download size={15} /> Unduh PNG</button>
-            <button type="button" className="sk-btn-primary" onClick={shareWhatsApp} disabled={!pngBlob}><MessageCircle size={15} /> Kirim via WhatsApp</button>
+            <button type="button" className="sk-btn-primary" onClick={shareWhatsApp} disabled={!pngBlob || !imageUrl}><MessageCircle size={15} /> Kirim via WhatsApp</button>
           </div>
           <p role="status">{msg === 'gambar' || msg === 'teks' ? 'Tersalin. Tempel (Ctrl+V) di WhatsApp atau email.' : msg}</p>
         </div>
