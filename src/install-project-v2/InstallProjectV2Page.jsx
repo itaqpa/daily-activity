@@ -18,6 +18,7 @@ export default function InstallProjectV2Page() {
     canDelete: hasPermission('install_project_delete'),
     canExport: hasPermission('install_project_export') || hasPermission('laporan_project_export'),
     canProgress: hasPermission('install_project_progress'),
+    canPlan: hasPermission('install_project_plan'),
     canDailyCreate: hasPermission('daily_progress_create') || hasPermission('install_project_edit'),
     canDailyEdit: hasPermission('daily_progress_edit') || hasPermission('install_project_edit'),
     canDailyDelete: hasPermission('daily_progress_delete') || hasPermission('install_project_delete'),

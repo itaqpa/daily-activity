@@ -30,7 +30,7 @@ export const syncInstallationProjectPermissionsForUsers = async (pool, affectedU
 
     if (rawNames.length > 0) {
       const matchedUsers = await client.query(
-        `SELECT id FROM users WHERE LOWER(name) = ANY($1::text[]) OR LOWER(username) = ANY($1::text[])`,
+        `SELECT id FROM users WHERE LOWER(TRIM(name)) = ANY($1::text[]) OR LOWER(TRIM(username)) = ANY($1::text[])`,
         [rawNames.map(n => n.toLowerCase())]
       );
       for (const row of matchedUsers.rows) {
@@ -96,17 +96,40 @@ export const syncInstallationProjectPermissionsForUsers = async (pool, affectedU
         ]
       );
 
-      const hasActiveProject = parseInt(activeProjectRes.rows[0].count, 10) > 0;
+      const hasLegacyProject = parseInt(activeProjectRes.rows[0].count, 10) > 0;
+
+      // Installation Project V2 menyimpan leader sebagai nama, dicocokkan sama persis seperti cek akses di route V2
+      const activeV2Res = await client.query(
+        `SELECT 1 FROM install_v2_projects
+          WHERE status <> 'closed' AND LOWER(TRIM(COALESCE(leader, ''))) = LOWER(TRIM($1))
+          LIMIT 1`,
+        [u.name || u.username || '']
+      );
+      const hasActiveProject = hasLegacyProject || activeV2Res.rows.length > 0;
 
       if (hasActiveProject) {
         // Berikan permission secara otomatis (is_auto_assigned = true)
         for (const permId of permIds) {
           await client.query(
             `INSERT INTO user_permissions (user_id, permission_id, data_scope, is_auto_assigned)
-             VALUES ($1, $2, 'OWN', true)
+             SELECT u.id, $2::int,
+                    -- Default OWN. Khusus leader V2, lingkup dari jabatan/divisi dipertahankan bila sudah ada,
+                    -- karena izin langsung di user mengalahkan izin jabatan
+                    CASE WHEN $3::boolean THEN 'OWN' ELSE COALESCE(
+                      (SELECT jp.data_scope::text FROM jabatan_permissions jp
+                        WHERE jp.permission_id = $2
+                          AND (jp.divisi_id = u.divisi_id OR jp.divisi_id IS NULL)
+                          AND (jp.jabatan_id = u.jabatan_id
+                            OR jp.jabatan_id IN (SELECT jabatan_id FROM user_additional_roles WHERE user_id = u.id))
+                        ORDER BY array_position(ARRAY['ALL', 'DIVISION', 'OWN'], jp.data_scope::text) LIMIT 1),
+                      (SELECT 'DIVISION' FROM divisi_permissions dp WHERE dp.divisi_id = u.divisi_id AND dp.permission_id = $2),
+                      'OWN') END,
+                    true
+               FROM users u
+              WHERE u.id = $1
              ON CONFLICT (user_id, permission_id) 
-             DO UPDATE SET data_scope = 'OWN' WHERE user_permissions.is_auto_assigned = true`,
-            [userId, permId]
+             DO UPDATE SET data_scope = EXCLUDED.data_scope WHERE user_permissions.is_auto_assigned = true`,
+            [userId, permId, hasLegacyProject]
           );
         }
       } else {

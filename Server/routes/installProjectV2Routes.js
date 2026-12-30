@@ -4,6 +4,7 @@ const { Pool } = pkg;
 import dotenv from 'dotenv';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getUserPermissionScope } from '../utils/dataScopeHelper.js';
+import { syncInstallationProjectPermissionsForUsers } from '../utils/installationPermissions.js';
 import { minioClient } from './surveyEngineRoutes.js';
 
 dotenv.config();
@@ -91,6 +92,12 @@ pool.query(`
   ALTER TABLE install_v2_audit_logs ADD COLUMN IF NOT EXISTS actor_name TEXT DEFAULT 'System';
   CREATE INDEX IF NOT EXISTS idx_install_v2_audit_project ON install_v2_audit_logs(project_id, created_at DESC);
 `).catch(() => {});
+
+// Kunci Plan Awal. NULL = ikuti baseline (project lama yang sudah punya baseline dianggap terkunci).
+pool.query('ALTER TABLE install_v2_projects ADD COLUMN IF NOT EXISTS plan_locked BOOLEAN')
+  .catch((err) => console.error('Gagal menyiapkan kolom plan_locked:', err.message));
+const isPlanLocked = (row) => row.plan_locked ?? Boolean(row.baseline_ts);
+const isPlanStatusOpen = (row) => row.status === 'registered' || row.status === 'planned';
 
 // Evidence (foto / PDF) per item progres harian dan per pengeluaran. Terpisah dari tabel harian
 // karena baris harian dihapus & ditulis ulang setiap kali laporan disimpan.
@@ -329,6 +336,7 @@ async function hydrateProject(client, row) {
     teams,
     mpPlan: personPlans,
     costPlan,
+    planLocked: isPlanLocked(row),
     baseline: row.baseline_ts
       ? { ts: Number(row.baseline_ts), lines: baseRes.rows.map((l) => ({ ...l, id: baselineLineId(pid, l), line_id: baselineLineId(pid, l) })) }
       : null,
@@ -426,6 +434,7 @@ router.post('/projects', async (req, res) => {
     }
 
     await client.query('COMMIT');
+    syncInstallationProjectPermissionsForUsers(pool, [reg.leader]).catch((err) => console.error(err));
     const saved = await pool.query('SELECT * FROM install_v2_projects WHERE id = $1', [p.id]);
     res.status(201).json(await hydrateProject(pool, saved.rows[0]));
   } catch (err) {
@@ -445,6 +454,11 @@ router.put('/projects/:id', async (req, res) => {
   if (!(await canAccessProject(req, req.params.id))) {
     return res.status(403).json({ error: 'Akses ditolak: bukan proyek Anda' });
   }
+  // Isi plan hanya ditulis bila diminta eksplisit. Simpan lain (status, harian, manpower) mempertahankan plan di DB.
+  const planEdit = req.body?.planEdit === true;
+  if (planEdit && !(await hasPerm(req, 'install_project_plan'))) {
+    return res.status(403).json({ error: 'Akses ditolak: butuh izin install_project_plan' });
+  }
   const client = await pool.connect();
   try {
     const pid = req.params.id;
@@ -457,19 +471,29 @@ router.put('/projects/:id', async (req, res) => {
 
     // Capture previous project status, baseline & manpower for audit diff
     const [prevProjRes, prevMpRes] = await Promise.all([
-      client.query('SELECT status, baseline_ts FROM install_v2_projects WHERE id = $1', [pid]),
+      client.query('SELECT * FROM install_v2_projects WHERE id = $1 FOR UPDATE', [pid]),
       client.query('SELECT id, name, source, level FROM install_v2_manpower WHERE project_id = $1', [pid])
     ]);
     const prevProj = prevProjRes.rows[0];
-    if (prevProj) {
-      if (prevProj.status !== (p.status || 'registered')) {
-        await addAudit(client, pid, null, 0, 'status', 'ubah', `Status project: ${prevProj.status} → ${p.status || 'registered'}`, actorName);
-      }
-      if (!prevProj.baseline_ts && p.baseline?.ts) {
-        await addAudit(client, pid, null, 0, 'plan', 'tambah', `Plan Awal dikunci sebagai baseline (${(p.lines || []).length} item)`, actorName);
-      } else if (prevProj.baseline_ts && p.baseline?.ts && Number(prevProj.baseline_ts) !== Number(p.baseline.ts)) {
-        await addAudit(client, pid, null, 0, 'plan', 'ubah', `Baseline Plan Awal diperbarui (${(p.lines || []).length} item)`, actorName);
-      }
+    if (!prevProj) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Project tidak ditemukan' });
+    }
+    if (planEdit && (isPlanLocked(prevProj) || !isPlanStatusOpen(prevProj))) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Plan Awal terkunci' });
+    }
+    if (isPlanStatusOpen(prevProj) && ['running', 'closed'].includes(p.status) && !isPlanLocked(prevProj)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Plan Awal harus dikunci terlebih dahulu sebelum project dimulai' });
+    }
+    if (prevProj.status !== (p.status || 'registered')) {
+      await addAudit(client, pid, null, 0, 'status', 'ubah', `Status project: ${prevProj.status} → ${p.status || 'registered'}`, actorName);
+    }
+    if (planEdit && !prevProj.baseline_ts && p.baseline?.ts) {
+      await addAudit(client, pid, null, 0, 'plan', 'tambah', `Plan Awal dikunci sebagai baseline (${(p.lines || []).length} item)`, actorName);
+    } else if (planEdit && prevProj.baseline_ts && p.baseline?.ts && Number(prevProj.baseline_ts) !== Number(p.baseline.ts)) {
+      await addAudit(client, pid, null, 0, 'plan', 'ubah', `Baseline Plan Awal diperbarui (${(p.lines || []).length} item)`, actorName);
     }
     const oldMpMap = new Map(prevMpRes.rows.map((m) => [m.id, m]));
     const newMpMap = new Map((p.manpower || []).map((m) => [m.id, m]));
@@ -499,66 +523,70 @@ router.put('/projects/:id', async (req, res) => {
         pid, p.status || 'registered',
         reg.sales || '', reg.customer || '', reg.location || '', reg.leader || '',
         Number(reg.budget) || 0, reg.estStart, Math.max(1, parseInt(reg.estDays) || 30), reg.note || '',
-        p.startedAt || null, p.closedAt || null, p.baseline ? p.baseline.ts : null,
+        p.startedAt || null, p.closedAt || null, planEdit ? (p.baseline?.ts ?? null) : prevProj.baseline_ts,
         Number(sum.actual) || 0, Number(sum.plan) || 0, Number(sum.cost) || 0, Number(sum.mh) || 0,
         sum.lastDay || null, sum.asOf || null
       ]
     );
 
-    // Sync lines & line_jobs
-    await client.query('DELETE FROM install_v2_lines WHERE project_id = $1', [pid]);
-    if (Array.isArray(p.lines)) {
-      for (let i = 0; i < p.lines.length; i++) {
-        const l = p.lines[i];
-        await client.query(
-          `INSERT INTO install_v2_lines (id, project_id, code, product, area, qty, satuan, bobot, start_date, days, sort_order)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-          [l.id, pid, l.code || '', l.product || '', l.area || '', Number(l.qty) || 0, l.satuan || 'unit', Number(l.bobot) || 0, l.start, Math.max(1, parseInt(l.days) || 1), i + 1]
-        );
-        if (Array.isArray(l.jobs)) {
-          for (let j = 0; j < l.jobs.length; j++) {
-            const jb = l.jobs[j];
-            await client.query(
-              `INSERT INTO install_v2_line_jobs (id, line_id, project_id, master_job_id, name, bobot, sort_order)
-               VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-              [`${l.id}_${jb.id}`, l.id, pid, jb.id, jb.name || '', Number(jb.bobot) || 0, j + 1]
-            );
+    if (planEdit) {
+      await client.query('UPDATE install_v2_projects SET plan_locked = $2 WHERE id = $1', [pid, p.planLocked === true]);
+
+      // Sync lines & line_jobs
+      await client.query('DELETE FROM install_v2_lines WHERE project_id = $1', [pid]);
+      if (Array.isArray(p.lines)) {
+        for (let i = 0; i < p.lines.length; i++) {
+          const l = p.lines[i];
+          await client.query(
+            `INSERT INTO install_v2_lines (id, project_id, code, product, area, qty, satuan, bobot, start_date, days, sort_order)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            [l.id, pid, l.code || '', l.product || '', l.area || '', Number(l.qty) || 0, l.satuan || 'unit', Number(l.bobot) || 0, l.start, Math.max(1, parseInt(l.days) || 1), i + 1]
+          );
+          if (Array.isArray(l.jobs)) {
+            for (let j = 0; j < l.jobs.length; j++) {
+              const jb = l.jobs[j];
+              await client.query(
+                `INSERT INTO install_v2_line_jobs (id, line_id, project_id, master_job_id, name, bobot, sort_order)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+                [`${l.id}_${jb.id}`, l.id, pid, jb.id, jb.name || '', Number(jb.bobot) || 0, j + 1]
+              );
+            }
           }
         }
       }
-    }
 
-    // Sync baseline
-    await client.query('DELETE FROM install_v2_baseline_lines WHERE project_id = $1', [pid]);
-    if (p.baseline && Array.isArray(p.baseline.lines)) {
-      for (const bl of p.baseline.lines) {
-        await client.query(
-          `INSERT INTO install_v2_baseline_lines (id, project_id, line_id, code, product, area, qty, satuan, bobot, start_date, days)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-          [`bl_${pid}_${baselineLineId(pid, bl)}`, pid, baselineLineId(pid, bl), bl.code || '', bl.product || '', bl.area || '', Number(bl.qty) || 0, bl.satuan || 'unit', Number(bl.bobot) || 0, bl.start, Math.max(1, parseInt(bl.days) || 1)]
-        );
+      // Sync baseline
+      await client.query('DELETE FROM install_v2_baseline_lines WHERE project_id = $1', [pid]);
+      if (p.baseline && Array.isArray(p.baseline.lines)) {
+        for (const bl of p.baseline.lines) {
+          await client.query(
+            `INSERT INTO install_v2_baseline_lines (id, project_id, line_id, code, product, area, qty, satuan, bobot, start_date, days)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            [`bl_${pid}_${baselineLineId(pid, bl)}`, pid, baselineLineId(pid, bl), bl.code || '', bl.product || '', bl.area || '', Number(bl.qty) || 0, bl.satuan || 'unit', Number(bl.bobot) || 0, bl.start, Math.max(1, parseInt(bl.days) || 1)]
+          );
+        }
       }
-    }
 
-    // Sync mpPlan
-    await client.query('DELETE FROM install_v2_mp_plan WHERE project_id = $1', [pid]);
-    if (Array.isArray(p.mpPlan)) {
-      for (const r of p.mpPlan) {
-        await client.query(
-          'INSERT INTO install_v2_mp_plan (id, project_id, source, level, qty, days) VALUES ($1, $2, $3, $4, $5, $6)',
-          [r.id, pid, r.source === 'External' ? 'External' : 'Internal', r.level || '', parseInt(r.qty) || 0, Math.max(1, parseInt(r.days) || 1)]
-        );
+      // Sync mpPlan
+      await client.query('DELETE FROM install_v2_mp_plan WHERE project_id = $1', [pid]);
+      if (Array.isArray(p.mpPlan)) {
+        for (const r of p.mpPlan) {
+          await client.query(
+            'INSERT INTO install_v2_mp_plan (id, project_id, source, level, qty, days) VALUES ($1, $2, $3, $4, $5, $6)',
+            [r.id, pid, r.source === 'External' ? 'External' : 'Internal', r.level || '', parseInt(r.qty) || 0, Math.max(1, parseInt(r.days) || 1)]
+          );
+        }
       }
-    }
 
-    // Sync costPlan
-    await client.query('DELETE FROM install_v2_cost_plan WHERE project_id = $1', [pid]);
-    if (p.costPlan && typeof p.costPlan === 'object') {
-      for (const [kat, amt] of Object.entries(p.costPlan)) {
-        await client.query(
-          'INSERT INTO install_v2_cost_plan (project_id, kategori, amount) VALUES ($1, $2, $3)',
-          [pid, kat, Number(amt) || 0]
-        );
+      // Sync costPlan
+      await client.query('DELETE FROM install_v2_cost_plan WHERE project_id = $1', [pid]);
+      if (p.costPlan && typeof p.costPlan === 'object') {
+        for (const [kat, amt] of Object.entries(p.costPlan)) {
+          await client.query(
+            'INSERT INTO install_v2_cost_plan (project_id, kategori, amount) VALUES ($1, $2, $3)',
+            [pid, kat, Number(amt) || 0]
+          );
+        }
       }
     }
 
@@ -588,6 +616,9 @@ router.put('/projects/:id', async (req, res) => {
     }
 
     await client.query('COMMIT');
+    if ((prevProj.leader || '') !== (reg.leader || '') || prevProj.status !== (p.status || 'registered')) {
+      syncInstallationProjectPermissionsForUsers(pool, [prevProj.leader, reg.leader]).catch((err) => console.error(err));
+    }
     res.json({ ok: true });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -595,6 +626,28 @@ router.put('/projects/:id', async (req, res) => {
     res.status(500).json({ error: err.message });
   } finally {
     client.release();
+  }
+});
+
+router.post('/projects/:id/plan-unlock', async (req, res) => {
+  if (!(await hasPerm(req, 'install_project_plan'))) {
+    return res.status(403).json({ error: 'Akses ditolak: butuh izin install_project_plan' });
+  }
+  if (!(await canAccessProject(req, req.params.id))) {
+    return res.status(403).json({ error: 'Akses ditolak: bukan proyek Anda' });
+  }
+  try {
+    const { rowCount } = await pool.query(
+      `UPDATE install_v2_projects SET plan_locked = FALSE, updated_at = NOW()
+        WHERE id = $1 AND status IN ('registered', 'planned')`,
+      [req.params.id]
+    );
+    if (!rowCount) return res.status(409).json({ error: 'Plan Awal tidak bisa dibuka saat project Running atau Closed' });
+    await addAudit(pool, req.params.id, null, 0, 'plan', 'ubah', 'Kunci Plan Awal dibuka', actorOf(req));
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('POST /projects/:id/plan-unlock error:', err);
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -607,7 +660,8 @@ router.delete('/projects/:id', async (req, res) => {
   }
   try {
     const ev = await pool.query('SELECT object_key FROM install_v2_evidences WHERE project_id = $1', [req.params.id]);
-    await pool.query('DELETE FROM install_v2_projects WHERE id = $1', [req.params.id]);
+    const deleted = await pool.query('DELETE FROM install_v2_projects WHERE id = $1 RETURNING leader', [req.params.id]);
+    syncInstallationProjectPermissionsForUsers(pool, deleted.rows.map((r) => r.leader)).catch((err) => console.error(err));
     res.json({ ok: true });
     for (const { object_key: Key } of ev.rows) {
       await minioClient.send(new DeleteObjectCommand({ Bucket: EVIDENCE_BUCKET, Key }))
