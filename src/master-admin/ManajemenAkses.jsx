@@ -285,7 +285,11 @@ export default function ManajemenAkses() {
       else if (p.nama_permission.startsWith("survey_question")) key = "Survey Question";
       else if (p.nama_permission.startsWith("surveyor")) key = "Data Surveyor";
       else if (p.nama_permission.startsWith("industrial_mapping")) key = "AQPA Industrial Mapping System";
-      else if (p.nama_permission.startsWith("survey_kepuasan")) key = "Survey Kepuasan";
+      else if (p.nama_permission.startsWith("survey_kepuasan")) {
+        // Satu kartu per menu, supaya setiap menu punya pilihan lingkup sendiri (ALL / DIVISION / OWN)
+        const m = p.nama_permission.match(/^survey_kepuasan_(\w+?)_(?:view|create|edit|delete|export|import)$/);
+        key = "Survey Kepuasan · " + (m ? (SK_MENU[m[1]] || m[1]) : "Lainnya");
+      }
       
       if (!groups[key]) groups[key] = [];
       groups[key].push(p);

@@ -250,7 +250,7 @@ export function surveyRoutes(pool) {
   r.get('/master/rows',need('data_survey','view'),async(req,res)=>{
     try{const vis=await visibleSales(req,req.survey.dataSurveyScope),rows=await loadSales(pool);await sendJson(req,res,{rows:vis?rows.filter(x=>vis.has(x.nama_salesman)):rows})}catch(e){console.error('survey sales source:',e.message);sourceError(res)}
   });
-  r.delete('/forms/:id/links/:linkId',superOnly,need('form','delete'),formVisible,async(req,res)=>{
+  r.delete('/forms/:id/links/:linkId',need('form','delete'),formVisible,async(req,res)=>{
     const result=await pool.query('UPDATE kepuasan_form_links SET revoked_at=now() WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id',[req.params.linkId,req.params.id]);
     res.sendStatus(result.rowCount?200:404);
   });
@@ -292,7 +292,7 @@ export function surveyRoutes(pool) {
     const {rows:[v]}=await pool.query('INSERT INTO kepuasan_templates(aspects,questions,version) VALUES ($1,$2,nextval(pg_get_serial_sequence(\'kepuasan_templates\',\'version\'))+1) RETURNING version',[JSON.stringify(aspects),JSON.stringify(questions)]);
     res.json(v);
   });
-  r.post('/forms',superOnly,need('form','create'),async(req,res)=>{
+  r.post('/forms',need('form','create'),async(req,res)=>{
     let sales;
     try{sales=await loadSales(pool)}catch(e){console.error('survey sales source:',e.message);return sourceError(res)}
     const f=grouped(sales).find(x=>x.customerNo===req.body.customerNo&&x.period===req.body.period);
@@ -302,14 +302,14 @@ export function surveyRoutes(pool) {
     const {rows:[g]}=await pool.query('SELECT id FROM kepuasan_forms WHERE customer_no=$1 AND period=$2',[f.customerNo,f.period]);
     res.json({ok:true,id:g?.id});
   });
-  r.post('/forms/:id/items',superOnly,need('form','edit'),async(req,res)=>{
+  r.post('/forms/:id/items',need('form','edit'),async(req,res)=>{
     {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!g)return res.sendStatus(404);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
     const items=cleanItems(req.body.items);
     if(!items.length)return res.status(400).json({error:'Minimal satu produk.'});
     const result=await pool.query('UPDATE kepuasan_forms SET items=$1 WHERE id=$2 AND answers IS NULL',[JSON.stringify(items),req.params.id]);
     res.sendStatus(result.rowCount?200:409);
   });
-  r.post('/forms/:id/link',superOnly,need('form','create'),async(req,res)=>{
+  r.post('/forms/:id/link',need('form','create'),async(req,res)=>{
     const {rows:[g]}=await pool.query('SELECT sales,customer_no,period FROM kepuasan_forms WHERE id=$1',[req.params.id]);
     if(!g)return res.sendStatus(404);
     if(!(await canTouchForm(req,g)))return res.sendStatus(403);
@@ -327,19 +327,19 @@ export function surveyRoutes(pool) {
     }
     return res.status(503).json({error:'Nomor link belum berhasil dibuat. Coba lagi.'});
   });
-  r.post('/forms/:id/token',superOnly,need('form','create'),async(req,res)=>{
+  r.post('/forms/:id/token',need('form','create'),async(req,res)=>{
     {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
     const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_form_links WHERE form_id=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC,id DESC LIMIT 1',[req.params.id]);
     res.json({token:f?.token||null});
   });
-  r.get('/forms/:id/links',superOnly,formVisible,async(req,res)=>{
+  r.get('/forms/:id/links',formVisible,async(req,res)=>{
     const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);
     if(!g)return res.sendStatus(404);
     if(!req.surveyAdmin&&!(await canTouchForm(req,g)))return res.sendStatus(403);
     const {rows}=await pool.query("SELECT id,token,link_code,created_at,expires_at,used_at,revoked_at,message_sent_at,message_reminder_at,message_phone,CASE WHEN used_at IS NOT NULL THEN 'used' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=now() THEN 'expired' ELSE 'active' END AS status FROM kepuasan_form_links WHERE form_id=$1 ORDER BY created_at DESC,id DESC",[req.params.id]);
     res.json({links:rows});
   });
-  r.post('/forms/:id/links/:linkId/message-sent',superOnly,need('form','edit'),formVisible,async(req,res)=>{
+  r.post('/forms/:id/links/:linkId/message-sent',need('form','edit'),formVisible,async(req,res)=>{
     const {rows:[form]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);
     if(!form)return res.sendStatus(404);
     if(!(await canTouchForm(req,form)))return res.sendStatus(403);
@@ -350,7 +350,7 @@ export function surveyRoutes(pool) {
     if(!link)return res.status(409).json({error:'Link sudah tidak aktif. Pengingat tidak dapat dijadwalkan.'});
     res.json({ok:true,...link});
   });
-  r.get('/forms/:id/input',superOnly,need('form','create'),async(req,res)=>{
+  r.get('/forms/:id/input',need('form','create'),async(req,res)=>{
     const {rows:[f]}=await pool.query('SELECT '+fields+',l.token,l.expires_at'+tables+'LEFT JOIN LATERAL (SELECT token,expires_at FROM kepuasan_form_links WHERE form_id=f.id AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC,id DESC LIMIT 1) l ON true WHERE f.id=$1',[req.params.id]);
     if(!f)return res.sendStatus(404);
     if(!(await canTouchForm(req,f)))return res.sendStatus(403);
@@ -358,14 +358,14 @@ export function surveyRoutes(pool) {
     const {period,customer,sales,items,version,questions}=withQuestions(f);
     res.json({form:{period,customer,sales,items,version,questions}});
   });
-  r.get('/forms/:id/responses',superOnly,formVisible,async(req,res)=>{
+  r.get('/forms/:id/responses',formVisible,async(req,res)=>{
     const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);
     if(!f)return res.sendStatus(404);
     if(!req.surveyAdmin&&!(await canTouchForm(req,f)))return res.sendStatus(403);
     const {rows}=await pool.query('SELECT id,answers,source,submitted_at FROM kepuasan_responses WHERE form_id=$1 ORDER BY id',[req.params.id]);
     res.json({responses:rows,questions:withQuestions(f).questions,items:f.items});
   });
-  r.post('/forms/:id/manual',superOnly,need('form','create'),async(req,res)=>{
+  r.post('/forms/:id/manual',need('form','create'),async(req,res)=>{
     const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);
     const form=withQuestions(f),clean=f&&validateAnswers(form.questions,f.items,req.body.answers);
     if(!clean)return res.sendStatus(400);
