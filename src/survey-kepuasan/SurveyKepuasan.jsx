@@ -52,7 +52,7 @@ function DateRangeFilter({value,onChange,all}){
   return <>
     <button type="button" className={'sk-fbtn sk-dr-trigger'+(value?' on':'')} onClick={open}><CalendarDays size={15}/><span className="sk-filter-label">Periode</span><em>{text}</em><ChevronDown size={14}/></button>
     {pos&&<><div className="sk-fback" onClick={()=>setPos(null)}/><div className="sk-dr-pop" role="dialog" aria-label="Filter periode" style={{position:'fixed',left:pos.x,top:pos.y}}>
-      <div className="sk-dr-modes"><button type="button" className={!draft?.from?'on':''} onClick={()=>setDraft({from:null,to:null,label:'Semua Periode'})}>Semua Periode</button>{DR_MODES.map(m=><button type="button" key={m} className={mode===m?'on':''} onClick={()=>{setMode(m);setQ('')}}>{m}</button>)}</div>
+      <div className="sk-dr-modes"><button type="button" className={!draft?.from?'on':''} onClick={()=>setDraft({from:null,to:null,label:'Semua Periode'})}>Semua Periode</button>{DR_MODES.map(m=><button type="button" key={m} className={mode===m?(draft?.from?'on':'cur'):''} onClick={()=>{setMode(m);setQ('')}}>{m}</button>)}</div>
       {mode==='Tanggal'?<div className="sk-dr-cal">
         <div className="sk-dr-head"><button type="button" aria-label="Bulan sebelumnya" onClick={()=>setView(new Date(y,mo-1,1))}><ChevronLeft size={16}/></button><b>{view.toLocaleDateString('id-ID',{month:'long',year:'numeric'})}</b><button type="button" aria-label="Bulan berikutnya" onClick={()=>setView(new Date(y,mo+1,1))}><ChevronRight size={16}/></button></div>
         <div className="sk-dr-grid">{DOW.map((d,i)=><span key={i} className="sk-dr-dow">{d}</span>)}</div>
@@ -270,7 +270,7 @@ function FormList({records,forms,admin,can,busy,run,reload,search,find,chips,hea
   const [per,setPer]=useState(25),[sel,setSel]=useState(()=>new Set()),[remind,setRemind]=useState(null),[thanks,setThanks]=useState(null),[feedbackChoices,setFeedbackChoices]=useState(null),[copied,setCopied]=useState(false),[linkStats,setLinkStats]=useState({}),[sendForm,setSendForm]=useState(null),[sendLinks,setSendLinks]=useState([]),[sendLoading,setSendLoading]=useState(false),[sendLinkId,setSendLinkId]=useState(''),[sendPhone,setSendPhone]=useState(''),[sendRecipient,setSendRecipient]=useState('new'),[sendError,setSendError]=useState(''),[sendBusy,setSendBusy]=useState(false);
   const n=v=>v.toLocaleString('id-ID'),q=search.trim().toLowerCase();
   const formOf=x=>forms.find(f=>f.customer_no===x.customerNo&&f.period===x.period);
-  const rank=x=>STATUSES.findIndex(([s])=>s===x.status);
+  const rank=x=>x.open?STATUSES.length:STATUSES.findIndex(([s])=>s===x.status);
   const list=sort(records.filter(x=>[x.customer,x.customerNo,...(admin?[...x.sales,...x.items,...x.items.map(itemName)]:[])].join(' ').toLowerCase().includes(q)).sort((a,b)=>rank(a)-rank(b)));
   const cur=Math.min(page,Math.max(Math.ceil(list.length/per)-1,0)),rows=list.slice(cur*per,cur*per+per);
   const missingForms=rows.map(formOf).filter(f=>f?.id&&f.link_total==null&&!linkStats[f.id]),missingIds=missingForms.map(f=>f.id).join('|');
@@ -336,7 +336,9 @@ export default function SurveyKepuasan(){
   const dmTab=data?.admin?mtab:'so';
   const admin=data?.admin,can=surveyCan(authUser,data),all=data?.summary||[],periods=[...new Set(all.map(x=>x.period))].sort().reverse();
   useEffect(()=>{if(page!=='Form survei'||!view?.f?.id||!can?.form?.create)return;const id=view.f.id;let live=true;const check=async()=>{try{const {token}=await request('forms/'+id+'/token',{}),latest=token?urlOf(token):'';if(live){if(latest!==vlink){setVlink(latest);setCopied(false)}await refreshLinks(id)}}catch{}};const timer=setInterval(check,15000);return()=>{live=false;clearInterval(timer)}},[page,view?.f?.id,vlink,can?.form?.create]);
-  const opts=ptype==='Triwulan'?periods:ptype==='Tahunan'?[...new Set(periods.map(p=>p.slice(0,4)))]:[...new Set(all.flatMap(x=>x.months||[]))].sort().reverse();
+  // Form survei juga menampilkan data yang belum cut off, jadi periodenya ikut bisa dipilih.
+  const optRows=page==='Form survei'?[...all,...(data?.open||[])]:all,optPeriods=[...new Set(optRows.map(x=>x.period).filter(Boolean))].sort().reverse();
+  const opts=ptype==='Triwulan'?optPeriods:ptype==='Tahunan'?[...new Set(optPeriods.map(p=>p.slice(0,4)))]:[...new Set(optRows.flatMap(x=>x.months||[]))].sort().reverse();
   const pvs=pv,selected=ptype==='Triwulan'&&pvs?.length===1?pvs[0]:'';
   const inS=(sel,vals)=>!sel||vals.some(v=>sel.includes(v));
   const inP=(period,months)=>pvs==null||(ptype==='Triwulan'?pvs.includes(period):ptype==='Tahunan'?pvs.includes(period.slice(0,4)):(months||[]).some(m=>pvs.includes(m)));
@@ -392,13 +394,13 @@ export default function SurveyKepuasan(){
   const pN=k=><ColFilter options={prodList.map(c=>[c,itemName(c)])} selected={fp} onChange={v=>{setFp(v);setMpage(0)}} sortKey={k} srt={srt} setSrt={setSrt}/>;
   const tN=k=><ColFilter options={opts.map(o=>[o,one(o).replace(/^Tahun /,'')])} selected={pvs} onChange={v=>{setPv(v);setMpage(0)}} sortKey={k} srt={srt} setSrt={setSrt} extra={<label className="sk-cfty"><span>Jenis periode</span><select aria-label="Jenis periode" value={ptype} onChange={e=>{setPtype(e.target.value);setPv(null);setMpage(0)}}>{['Bulanan','Triwulan','Tahunan'].map(t=><option key={t}>{t}</option>)}</select></label>}/>;
   const stN=k=><ColFilter options={['Belum dibuat','Menunggu jawaban','Sudah diisi'].map(x=>[x,x])} selected={fst} onChange={v=>{setFst(v);setMpage(0)}} sortKey={k} srt={srt} setSrt={setSrt}/>;
-  const fh={cust:(l,k)=>({label:l,node:cN(k),on:!!fc}),sales:(l,k)=>({label:l,node:sN(k),on:!!fs}),prod:(l,k)=>({label:l,node:pN(k),on:!!fp}),per:(l,k)=>({label:l,node:tN(k),on:pvs!=null})};
+  const fh={cust:(l,k)=>({label:l,node:cN(k),on:!!fc}),sales:(l,k)=>({label:l,node:sN(k),on:!!fs}),prod:(l,k)=>({label:l,node:pN(k),on:!!fp}),per:(l,k)=>({label:l,node:tN(k),on:pvs!=null}),status:(l,k)=>({label:l,node:stN(k),on:!!fst})};
   const reset=()=>{setFs(null);setFc(null);setFp(null);setFst(null);setPv(null);setSrt({k:'',d:1});setMpage(0)};
   const pick=(sel,f=v=>v)=>sel==null?'Semua':sel.length===1?f(sel[0]):sel.length+' dipilih';
   const chips=<span className="sk-chipsrow"><FilterPop chip label="Periode" on={pvs!=null} value={pvs==null?'Semua':pvs.length===1?one(pvs[0]).replace(/^Tahun /,''):pvs.length+' dipilih'}>{tN()}</FilterPop>{admin&&<FilterPop chip label="Sales" on={!!fs} value={pick(fs)}>{sN()}</FilterPop>}<FilterPop chip label="Customer" shortLabel="Cust." on={!!fc} value={pick(fc,v=>(custList.find(c=>c[0]===v)||[v,v])[1])}>{cN()}</FilterPop><FilterPop chip label="Produk" on={!!fp} value={pick(fp,itemName)}>{pN()}</FilterPop>{(fs||fc||fp||pvs!=null)&&<button type="button" className="sk-freset" onClick={reset}><X size={13}/> Reset</button>}</span>;
   const resetForm=()=>{reset();find('');if(data?.activePeriod){setPtype('Triwulan');setPv([data.activePeriod])}};
-  const formChips=<span className="sk-chipsrow"><FilterPop chip icon={<CalendarDays size={16}/>} label="Periode" on={pvs!=null} value={pick(pvs,v=>one(v).replace(/^Tahun /,''))}>{tN()}</FilterPop><FilterPop chip icon={<Layers size={16}/>} label="Status" on={!!fst} value={pick(fst)}>{stN()}</FilterPop><button type="button" className="sk-freset" aria-label="Reset filter" title="Reset filter" onClick={resetForm}><RefreshCw size={16}/><span>Reset filter</span></button></span>;
-  const tableHeads=['No. CSR',fh.cust('Customer','customer'),...(admin?[fh.sales('Sales','sales'),fh.prod('Produk','items')]:[]),'Status'];
+  const formChips=<span className="sk-chipsrow"><FilterPop chip icon={<CalendarDays size={16}/>} label="Periode" on={pvs!=null} value={pick(pvs,v=>one(v).replace(/^Tahun /,''))}>{tN()}</FilterPop><button type="button" className="sk-freset" aria-label="Reset filter" title="Reset filter" onClick={resetForm}><RefreshCw size={16}/><span>Reset filter</span></button></span>;
+  const tableHeads=['No. CSR',fh.cust('Customer','customer'),...(admin?[fh.sales('Sales','sales'),fh.prod('Produk','items')]:[]),fh.status('Status','status')];
   const ordAcc={customer:x=>x.customer,period:x=>x.period,sales:x=>x.sales.join(', '),items:x=>x.items.map(itemName).join(', '),status:x=>x.status};
   const stages = [
     ['Belum dibuat', records.length - done - pending, ClipboardPen],
@@ -506,7 +508,7 @@ export default function SurveyKepuasan(){
       <section className="sk-panel sk-insight-card sk-insight-overview">
         <div className="sk-insight-heading"><span className="sk-insight-bulb"><Sparkles size={16}/></span><h2>Insight Keseluruhan</h2></div>
         <ul className="sk-insight-points">
-          <li><CircleCheck size={14}/><span>{csiNum!=null?<><b>{csi}</b> pelanggan merasa puas hingga sangat puas terhadap produk AQPA Indonesia.</>:'Belum ada cukup jawaban untuk menghitung kepuasan pelanggan.'}</span></li>
+          <li><CircleCheck size={14}/><span>{csiNum!=null?<>Indeks kepuasan (CSI) <b>{csi}</b>, {csiNum>=80?'sudah mencapai':'masih di bawah'} target 80%.</>:'Belum ada cukup jawaban untuk menghitung kepuasan pelanggan.'}</span></li>
           <li><CircleCheck size={14}/><span>{npsNum!=null?<>NPS sebesar <b>{nps>=0?'+':''}{nps}</b> menunjukkan loyalitas pelanggan {npsNum>=50?'sangat baik':npsNum>=0?'baik':'perlu ditingkatkan'}.</>:'NPS akan tampil setelah ada jawaban survei.'}</span></li>
           <li><CircleCheck size={14}/><span>{rep.asp?.length?<>Kepuasan tertinggi pada <b>{[...rep.asp].sort((a,b)=>b.v-a.v)[0].name}</b> ({[...rep.asp].sort((a,b)=>b.v-a.v)[0].v.toFixed(2)}).</>:'Aspek tertinggi tampil setelah data penilaian tersedia.'}</span></li>
         </ul>
