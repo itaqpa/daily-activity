@@ -121,8 +121,8 @@ export function surveyRoutes(pool) {
     const {token,answers}=req.body;
     if(typeof token!=='string'|| !/^[A-Za-z0-9 _.\-]{3,100}$/.test(token)) return res.sendStatus(404);
     const digests=[...new Set([hash(token),hash(token.toUpperCase())])];
-    const {rows:[f]}=await pool.query('SELECT '+fields+',l.id AS link_id FROM kepuasan_form_links l JOIN kepuasan_forms f ON f.id=l.form_id JOIN kepuasan_templates t ON t.version=f.version WHERE l.token_hash=ANY($1) AND l.expires_at>now() AND l.used_at IS NULL AND l.revoked_at IS NULL',[digests]);
-    if(!f) return res.status(410).json({error:'Tautan sudah digunakan, diganti, atau kedaluwarsa.'});
+    const {rows:[f]}=await pool.query('SELECT '+fields+',l.id AS link_id FROM kepuasan_form_links l JOIN kepuasan_forms f ON f.id=l.form_id JOIN kepuasan_templates t ON t.version=f.version WHERE l.token_hash=ANY($1) AND l.used_at IS NULL AND l.revoked_at IS NULL',[digests]);
+    if(!f) return res.status(410).json({error:'Tautan sudah digunakan atau tidak aktif.'});
     const form=withQuestions(f);
     if(answers===undefined) return res.json({period:f.period,customer:f.customer,sales:f.sales,items:f.items,version:f.version,questions:form.questions});
     const clean=validateAnswers(form.questions,f.items,answers);
@@ -130,8 +130,8 @@ export function surveyRoutes(pool) {
     const client=await pool.connect();
     try{
       await client.query('BEGIN');
-      const claimed=await client.query('UPDATE kepuasan_form_links SET used_at=now() WHERE id=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() RETURNING id',[f.link_id]);
-      if(!claimed.rowCount){await client.query('ROLLBACK');return res.status(410).json({error:'Tautan ini sudah digunakan, diganti, atau kedaluwarsa. Minta tautan baru kepada admin.'})}
+      const claimed=await client.query('UPDATE kepuasan_form_links SET used_at=now() WHERE id=$1 AND used_at IS NULL AND revoked_at IS NULL RETURNING id',[f.link_id]);
+      if(!claimed.rowCount){await client.query('ROLLBACK');return res.status(410).json({error:'Tautan ini sudah digunakan atau tidak aktif. Minta tautan baru kepada admin.'})}
       const count=await addResponse(pool,f.id,clean,'Publik',form.questions,client);
       await client.query('COMMIT');
       notifyChange();
@@ -233,7 +233,7 @@ export function surveyRoutes(pool) {
         loadSales(pool),
         pool.query('SELECT sales,user_id FROM kepuasan_demo_owners'),
         pool.query("SELECT u.id,u.name FROM users u JOIN divisis d ON d.id=u.divisi_id WHERE d.kode_divisi='SLS' ORDER BY u.name"),
-        pool.query("SELECT "+fields+",f.answers,f.source,f.submitted_at,l.token,l.expires_at,l.used_at AS link_used_at,l.revoked_at AS link_revoked_at,COALESCE(lc.link_total,0)::int AS link_total,COALESCE(lc.link_unsent,0)::int AS link_unsent,COALESCE(lc.link_waiting,0)::int AS link_waiting,COALESCE(lc.link_reminder,0)::int AS link_reminder,COALESCE(lc.link_filled,0)::int AS link_filled,COALESCE(lc.link_inactive,0)::int AS link_inactive FROM kepuasan_forms f JOIN kepuasan_templates t ON t.version=f.version LEFT JOIN LATERAL (SELECT COUNT(*) AS link_total,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at>now() AND message_sent_at IS NULL) AS link_unsent,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at>now() AND message_sent_at IS NOT NULL AND (message_reminder_at IS NULL OR message_reminder_at>now())) AS link_waiting,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at>now() AND message_reminder_at<=now()) AS link_reminder,COUNT(*) FILTER (WHERE used_at IS NOT NULL) AS link_filled,COUNT(*) FILTER (WHERE used_at IS NULL AND (revoked_at IS NOT NULL OR expires_at<=now())) AS link_inactive FROM kepuasan_form_links WHERE form_id=f.id) lc ON true LEFT JOIN LATERAL (SELECT token,expires_at,used_at,revoked_at FROM kepuasan_form_links WHERE form_id=f.id ORDER BY created_at DESC,id DESC LIMIT 1) l ON true ORDER BY f.so,f.period"),
+        pool.query("SELECT "+fields+",f.answers,f.source,f.submitted_at,l.token,l.used_at AS link_used_at,l.revoked_at AS link_revoked_at,COALESCE(lc.link_total,0)::int AS link_total,COALESCE(lc.link_unsent,0)::int AS link_unsent,COALESCE(lc.link_waiting,0)::int AS link_waiting,COALESCE(lc.link_reminder,0)::int AS link_reminder,COALESCE(lc.link_filled,0)::int AS link_filled,COALESCE(lc.link_inactive,0)::int AS link_inactive FROM kepuasan_forms f JOIN kepuasan_templates t ON t.version=f.version LEFT JOIN LATERAL (SELECT COUNT(*) AS link_total,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND message_sent_at IS NULL) AS link_unsent,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND message_sent_at IS NOT NULL AND (message_reminder_at IS NULL OR message_reminder_at>now())) AS link_waiting,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND message_reminder_at<=now()) AS link_reminder,COUNT(*) FILTER (WHERE used_at IS NOT NULL) AS link_filled,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NOT NULL) AS link_inactive FROM kepuasan_form_links WHERE form_id=f.id) lc ON true LEFT JOIN LATERAL (SELECT token,used_at,revoked_at FROM kepuasan_form_links WHERE form_id=f.id ORDER BY created_at DESC,id DESC LIMIT 1) l ON true ORDER BY f.so,f.period"),
         pool.query("SELECT value FROM kepuasan_settings WHERE key='active_period'"),
         ...(admin?[
           pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC'),
@@ -367,10 +367,10 @@ export function surveyRoutes(pool) {
       const client=await pool.connect();
       try{
         await client.query('BEGIN');
-        await client.query("INSERT INTO kepuasan_form_links(form_id,token_hash,token,link_code,expires_at,created_by) VALUES($1,$2,$3,$4,now()+interval '30 days',$5)",[req.params.id,hash(token),token,code,req.user.id]);
+        await client.query("INSERT INTO kepuasan_form_links(form_id,token_hash,token,link_code,expires_at,created_by) VALUES($1,$2,$3,$4,'infinity',$5)",[req.params.id,hash(token),token,code,req.user.id]);
         await client.query('COMMIT');
         notifyChange();
-        return res.json({token,code,expiresInDays:30});
+        return res.json({token,code});
       }catch(e){await client.query('ROLLBACK').catch(()=>{});if(e.code!=='23505')throw e}
       finally{client.release()}
     }
@@ -378,14 +378,14 @@ export function surveyRoutes(pool) {
   });
   r.post('/forms/:id/token',need('form','create'),async(req,res)=>{
     {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
-    const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_form_links WHERE form_id=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC,id DESC LIMIT 1',[req.params.id]);
+    const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_form_links WHERE form_id=$1 AND used_at IS NULL AND revoked_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1',[req.params.id]);
     res.json({token:f?.token||null});
   });
   r.get('/forms/:id/links',formVisible,async(req,res)=>{
     const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);
     if(!g)return res.sendStatus(404);
     if(!req.surveyAdmin&&!(await canTouchForm(req,g)))return res.sendStatus(403);
-    const {rows}=await pool.query("SELECT id,token,link_code,created_at,expires_at,used_at,revoked_at,message_sent_at,message_reminder_at,message_phone,CASE WHEN used_at IS NOT NULL THEN 'used' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=now() THEN 'expired' ELSE 'active' END AS status FROM kepuasan_form_links WHERE form_id=$1 ORDER BY created_at DESC,id DESC",[req.params.id]);
+    const {rows}=await pool.query("SELECT id,token,link_code,created_at,used_at,revoked_at,message_sent_at,message_reminder_at,message_phone,CASE WHEN used_at IS NOT NULL THEN 'used' WHEN revoked_at IS NOT NULL THEN 'revoked' ELSE 'active' END AS status FROM kepuasan_form_links WHERE form_id=$1 ORDER BY created_at DESC,id DESC",[req.params.id]);
     res.json({links:rows});
   });
   r.post('/forms/:id/links/:linkId/message-sent',need('form','edit'),formVisible,async(req,res)=>{
@@ -395,13 +395,13 @@ export function surveyRoutes(pool) {
     const digits=String(req.body?.phone||'').replace(/\D/g,'');
     if(digits&&(digits.length<9||digits.length>15))return res.status(400).json({error:'Nomor WhatsApp tidak valid.'});
     const phone=digits?digits.replace(/^0/,'62'):null;
-    const {rows:[link]}=await pool.query("UPDATE kepuasan_form_links SET message_sent_at=now(),message_reminder_at=now()+interval '7 days',message_phone=COALESCE($3,message_phone) WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() RETURNING id,message_sent_at,message_reminder_at,message_phone",[req.params.linkId,req.params.id,phone]);
+    const {rows:[link]}=await pool.query("UPDATE kepuasan_form_links SET message_sent_at=now(),message_reminder_at=now()+interval '7 days',message_phone=COALESCE($3,message_phone) WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id,message_sent_at,message_reminder_at,message_phone",[req.params.linkId,req.params.id,phone]);
     if(!link)return res.status(409).json({error:'Link sudah tidak aktif. Pengingat tidak dapat dijadwalkan.'});
     notifyChange();
     res.json({ok:true,...link});
   });
   r.get('/forms/:id/input',need('form','create'),async(req,res)=>{
-    const {rows:[f]}=await pool.query('SELECT '+fields+',l.token,l.expires_at'+tables+'LEFT JOIN LATERAL (SELECT token,expires_at FROM kepuasan_form_links WHERE form_id=f.id AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() ORDER BY created_at DESC,id DESC LIMIT 1) l ON true WHERE f.id=$1',[req.params.id]);
+    const {rows:[f]}=await pool.query('SELECT '+fields+',l.token'+tables+'LEFT JOIN LATERAL (SELECT token FROM kepuasan_form_links WHERE form_id=f.id AND used_at IS NULL AND revoked_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1) l ON true WHERE f.id=$1',[req.params.id]);
     if(!f)return res.sendStatus(404);
     if(!(await canTouchForm(req,f)))return res.sendStatus(403);
     if(f.token)return res.json({token:f.token});
