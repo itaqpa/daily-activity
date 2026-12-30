@@ -248,7 +248,6 @@ export function surveyRoutes(pool) {
     await sendJson(req,res,{rows:rows.map(x=>({so:x.no_so,tglSo:x.tgl_so,noCustomer:x.no_pelanggan,customer:x.nama_pelanggan,sales:x.nama_salesman,barang:x.deskripsi_barang,jenis:x.category_produk||'Lainnya',tgl:x.terkirim?x.tgl_pengiriman:x.tgl_estimasi,terkirim:x.terkirim,invoice:x.no_invoice,tglInvoice:x.tgl_invoice,period:x.period}))});
   });
   r.get('/master/rows',need('data_survey','view'),async(req,res)=>{
-    if(!req.surveyAdmin)return res.sendStatus(403);
     try{const vis=await visibleSales(req,req.survey.dataSurveyScope),rows=await loadSales(pool);await sendJson(req,res,{rows:vis?rows.filter(x=>vis.has(x.nama_salesman)):rows})}catch(e){console.error('survey sales source:',e.message);sourceError(res)}
   });
   r.delete('/forms/:id/links/:linkId',superOnly,need('form','delete'),formVisible,async(req,res)=>{
@@ -286,7 +285,7 @@ export function surveyRoutes(pool) {
     if(!result)return res.status(409).json({error:'Belum ada pengiriman baru yang perlu ditutup.'});
     res.json(result);
   });
-  r.post('/templates',need('master_pertanyaan','edit'),async(req,res)=>{
+  r.post('/templates',superOnly,need('master_pertanyaan','edit'),async(req,res)=>{
     const questions=cleanQuestions(req.body.questions);
     if(!questions)return res.status(400).json({error:'Pertanyaan belum valid. Periksa judul, skala, dan pilihan.'});
     const aspects=questions.filter(q=>q.type==='scale'&&q.csi&&!q.perItem).map(q=>q.title);
