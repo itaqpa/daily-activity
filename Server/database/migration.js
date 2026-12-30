@@ -83,7 +83,11 @@ async function migrate() {
           console.warn(`Migration dilewati dan ditandai selesai karena kondisi database sudah mendahului migration: ${filename}`);
           continue;
         }
-        throw new Error(`Migration gagal: ${filename}\n${error.message}`, {
+        const position = Number(error.position);
+        const sqlContext = Number.isInteger(position) && position > 0
+          ? `\nSQL sekitar posisi ${position}: ${sql.slice(Math.max(0, position - 90), Math.min(sql.length, position + 90)).replace(/\s+/g, ' ')}`
+          : '';
+        throw new Error(`Migration gagal: ${filename}\n${error.message}${sqlContext}`, {
           cause: error,
         });
       }
