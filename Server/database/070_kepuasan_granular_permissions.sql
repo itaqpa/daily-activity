@@ -90,14 +90,27 @@ WITH map(old_name, new_name) AS (VALUES
   ('survey_kepuasan_export', 'survey_kepuasan_laporan_export')
 )
 INSERT INTO jabatan_permissions (jabatan_id, permission_id, data_scope, divisi_id)
-SELECT DISTINCT jp.jabatan_id, np.id, jp.data_scope, jp.divisi_id
+SELECT DISTINCT jp.jabatan_id, np.id, jp.data_scope,
+  CASE
+    WHEN BTRIM(jp.divisi_id::text) ~ '^[0-9]+$' THEN BTRIM(jp.divisi_id::text)::integer
+    ELSE source_divisi.id
+  END
 FROM jabatan_permissions jp
 JOIN permissions op ON op.id = jp.permission_id
 JOIN map m ON m.old_name = op.nama_permission
 JOIN permissions np ON np.nama_permission = m.new_name
+LEFT JOIN divisis source_divisi ON UPPER(BTRIM(jp.divisi_id::text)) IN (
+  UPPER(BTRIM(source_divisi.kode_divisi)),
+  UPPER(BTRIM(source_divisi.nama_divisi)),
+  source_divisi.id::text
+)
 WHERE NOT EXISTS (
   SELECT 1 FROM jabatan_permissions x
-  WHERE x.jabatan_id = jp.jabatan_id AND x.permission_id = np.id AND x.divisi_id IS NOT DISTINCT FROM jp.divisi_id
+  WHERE x.jabatan_id = jp.jabatan_id AND x.permission_id = np.id
+    AND x.divisi_id IS NOT DISTINCT FROM CASE
+      WHEN BTRIM(jp.divisi_id::text) ~ '^[0-9]+$' THEN BTRIM(jp.divisi_id::text)::integer
+      ELSE source_divisi.id
+    END
 );
 
 WITH map(old_name, new_name) AS (VALUES
