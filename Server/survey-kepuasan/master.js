@@ -133,12 +133,20 @@ export function surveyRoutes(pool) {
   });
   // Gambar feedback: publik tanpa login, tetapi hanya bisa dibuka dengan id acak yang tidak bisa ditebak.
   r.get('/share/:file',async(req,res)=>{
-    const id=String(req.params.file||'').replace(/\.png$/i,'');
+    const raw=String(req.params.file||''),isPng=/\.png$/i.test(raw),id=raw.replace(/\.png$/i,'');
     if(!/^[A-Za-z0-9_-]{20,64}$/.test(id))return res.sendStatus(404);
-    const {rows:[img]}=await pool.query('SELECT content_type,data FROM kepuasan_feedback_images WHERE id=$1',[id]);
-    if(!img)return res.sendStatus(404);
-    res.set({'Content-Type':img.content_type,'Cache-Control':'public, max-age=86400'});
-    res.send(img.data);
+    if(isPng){
+      const {rows:[img]}=await pool.query('SELECT content_type,data FROM kepuasan_feedback_images WHERE id=$1',[id]);
+      if(!img)return res.sendStatus(404);
+      res.set({'Content-Type':img.content_type||'image/png','Cache-Control':'public, max-age=86400'});
+      return res.send(img.data);
+    }
+    // Halaman HTML dengan Open Graph agar WhatsApp menampilkan pratinjau gambar.
+    const {rows:[meta]}=await pool.query('SELECT 1 FROM kepuasan_feedback_images WHERE id=$1',[id]);
+    if(!meta)return res.sendStatus(404);
+    const origin='https://'+req.get('host'),img=origin+req.baseUrl+'/share/'+id+'.png';
+    res.set({'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=86400'});
+    res.send(`<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hasil Survei Kepuasan — AQPA Indonesia</title><meta property="og:type" content="website"><meta property="og:title" content="Hasil Survei Kepuasan Pelanggan"><meta property="og:description" content="Ringkasan jawaban Survei Kepuasan Pelanggan AQPA Indonesia."><meta property="og:image" content="${img}"><meta property="og:image:type" content="image/png"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${img}"><style>html,body{margin:0;background:#17413e}img{display:block;max-width:100%;height:auto;margin:0 auto}</style></head><body><img src="${img}" alt="Hasil Survei Kepuasan"></body></html>`);
   });
   r.use(async(req,res,next)=>{
     if(!req.user?.id) return res.sendStatus(401);
@@ -393,7 +401,7 @@ export function surveyRoutes(pool) {
     const {rows:[existing]}=await pool.query('SELECT id FROM kepuasan_feedback_images WHERE form_id=$1 AND response_id IS NOT DISTINCT FROM $2 ORDER BY created_at DESC LIMIT 1',[req.params.id,responseId]);
     const id=existing?.id||randomBytes(18).toString('base64url');
     if(!existing)await pool.query('INSERT INTO kepuasan_feedback_images(id,form_id,response_id,data) VALUES($1,$2,$3,$4)',[id,req.params.id,responseId,buffer]);
-    res.json({id,path:'survey-kepuasan/share/'+id+'.png'});
+    res.json({id,path:'survey-kepuasan/share/'+id});
   });
   r.post('/forms/:id/manual',need('form','create'),async(req,res)=>{
     const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);
