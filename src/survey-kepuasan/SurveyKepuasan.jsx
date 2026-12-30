@@ -374,7 +374,7 @@ export default function SurveyKepuasan(){
         </div>
         <div className="sk-head-actions">
           {page==='Dashboard'&&<span className="sk-period-label"><CalendarDays size={14}/> <span className="sk-period-prefix">Periode: </span><span className="sk-period-value">{prange||plabel}</span></span>}
-          {page==='Dashboard'&&can?.dashboard?.export&&<button className="sk-btn-primary" onClick={()=>go('Form survei')}><span className="sk-report-full">Unduh laporan</span><span className="sk-report-short">Laporan</span> <Download size={15}/></button>}
+          {page==='Dashboard'&&can?.dashboard?.export&&<button className="sk-btn-primary" onClick={()=>go('Laporan')}><span className="sk-report-full">Unduh laporan</span><span className="sk-report-short">Laporan</span> <Download size={15}/></button>}
         </div>
       </header>}
   {data&&page==='Laporan'&&<section className="sk-ftool" aria-label="Filter data"><span className="sk-ftl"><Funnel size={15}/> Filter data</span>{chips}{page==='Laporan'&&can?.laporan?.export&&rep.n>0&&<div className="sk-actions sk-ftool-dl">{['PDF','Excel'].map(t=><button key={t} type="button" className="sk-iconbtn" title={'Unduh '+t} aria-label={'Unduh '+t} onClick={()=>run(()=>downloadReport(t,'Report Kepuasan Pelanggan '+plabel,sections,{period:plabel+' · '+prange,filters:[fs?fs.length+' sales':'',fc?fc.length+' customer':'',fp?fp.map(itemName).join(', '):''].filter(Boolean).join(' · '),kpi:rep.kpi,note:NOTE}))}>{t==='PDF'?<FileText size={17}/>:<FileSpreadsheet size={17}/>} Unduh {t}</button>)}</div>}</section>}
@@ -414,7 +414,7 @@ export default function SurveyKepuasan(){
           <div className="sk-kpi-head"><div className="sk-kpi-ic" style={{'--kpi-accent':accent}}><Icon size={14}/></div><span>{label}</span></div>
           <div className="sk-kpi-val"><strong>{typeof value==='number'?value.toLocaleString('id-ID'):value}</strong><small>{note}</small></div>
           <span className={'sk-kpi-art sk-kpi-art-'+index} aria-hidden="true">
-            {index===0?<><b>↑</b> +12%</>:index===1||index===3?<><i/><i/><i/></>:index===2?<svg viewBox="0 0 44 28"><path d="M2 23 12 17 19 19 29 10 35 12 42 4"/><path d="m35 4 7 0 0 7"/></svg>:null}
+            {index===0?null:index===1||index===3?<><i/><i/><i/></>:index===2?<svg viewBox="0 0 44 28"><path d="M2 23 12 17 19 19 29 10 35 12 42 4"/><path d="m35 4 7 0 0 7"/></svg>:null}
           </span>
         </section>)}
     </div>
