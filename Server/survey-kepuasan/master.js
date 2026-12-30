@@ -23,8 +23,10 @@ function shortToken(length = 10) {
 }
 const norm = name => String(name||'').toLowerCase().replace(/\s+/g,' ').trim();
 // Data yang belum ditutup periodenya: hanya untuk daftar Form survei (tanpa aksi), tidak ikut ringkasan.
+// Triwulan belum cut off mengikuti tanggal kirim (atau estimasi bila belum kirim), seperti penutupan.
 function openGroups(rows) {
-  return grouped(rows.filter(r => !r.period).map(r => ({ ...r, period: 'BELUM' }))).map(g => ({ ...g, period: null, open: true, status: 'Belum ditutup' }));
+  const quarterOf = d => { const s = String(d || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.slice(0, 4) + ' T' + Math.ceil(Number(s.slice(5, 7)) / 3) : null; };
+  return grouped(rows.filter(r => !r.period).map(r => ({ ...r, period: quarterOf(r.tgl_pengiriman || r.tgl_estimasi) || 'BELUM' }))).map(g => ({ ...g, period: g.period === 'BELUM' ? null : g.period, open: true, status: 'Belum cut off' }));
 }
 function grouped(rows) {
   const groups = new Map();
@@ -232,15 +234,14 @@ export function surveyRoutes(pool) {
     let f={};try{f=JSON.parse(req.query.f||'{}')}catch{}
     const list=v=>Array.isArray(v)?v.map(String):null,pv=list(f.pv),fs=list(f.fs),fc=list(f.fc),fp=list(f.fp);
     const inPeriod=d=>!pv||(!!d&&(f.type==='Tahunan'?pv.includes(d.slice(0,4)):f.type==='Bulanan'?pv.includes(d.slice(0,7)):pv.includes(d.slice(0,4)+' T'+Math.ceil(Number(d.slice(5,7))/3))));
-    const rows=await loadSales(pool);
+    const vis=req.survey.viewAll?null:await visibleSales(req);
+    const rows=(await loadSales(pool)).filter(x=>!vis||vis.has(x.nama_salesman));
     return rows.filter(x=>inPeriod(x.terkirim?x.tgl_pengiriman:x.tgl_estimasi)&&(!fs||fs.includes(x.nama_salesman))&&(!fc||fc.includes(String(x.no_pelanggan||x.nama_pelanggan)))&&(!fp||fp.includes(x.category_produk||'Lainnya')));
   }
-  r.get('/master/coverage',async(req,res)=>{
-    if(!req.surveyAdmin)return res.sendStatus(403);
+  r.get('/master/coverage',need('dashboard','view'),async(req,res)=>{
     try{res.json({soStats:soStats(await coverageRows(req))})}catch(e){console.error('survey sales source:',e.message);sourceError(res)}
   });
-  r.get('/master/coverage/detail',async(req,res)=>{
-    if(!req.surveyAdmin)return res.sendStatus(403);
+  r.get('/master/coverage/detail',need('dashboard','view'),async(req,res)=>{
     const {group,period}=req.query;
     let rows;try{rows=await coverageRows(req)}catch(e){console.error('survey sales source:',e.message);return sourceError(res)}
     const sos=soCoverage(rows).get(period)||new Map();

@@ -331,7 +331,7 @@ export default function SurveyKepuasan(){
   async function reload(){set(await request('master'));setMrows(null)}
   async function run(fn){working(true);fail('');try{await fn()}catch(e){fail(e.message)}finally{working(false)}}
   useEffect(()=>{run(reload)},[]);
-  useEffect(()=>{if(page!=='Dashboard'||!data?.admin)return;let live=true;const q=encodeURIComponent(JSON.stringify({type:ptype,pv,fs,fc,fp}));request('master/coverage?f='+q).then(r=>live&&setCov(r.soStats)).catch(()=>{});return()=>{live=false}},[page,data,ptype,pv,fs,fc,fp]);
+  useEffect(()=>{if(page!=='Dashboard'||!(data?.admin||data?.can?.dashboard?.view))return;let live=true;const q=encodeURIComponent(JSON.stringify({type:ptype,pv,fs,fc,fp}));request('master/coverage?f='+q).then(r=>live&&setCov(r.soStats)).catch(()=>{});return()=>{live=false}},[page,data,ptype,pv,fs,fc,fp]);
   useEffect(()=>{if(page==='Data master'&&(data?.admin||can?.data_survey?.view)&&!mrows)request('master/rows').then(r=>setMrows(r.rows.map(x=>({...x,_h:Object.values(x).join(' ').toLowerCase()})))).catch(e=>fail(e.message))},[page,data,mrows]);
   const dmTab=data?.admin?mtab:'so';
   const admin=data?.admin,can=surveyCan(authUser,data),all=data?.summary||[],periods=[...new Set(all.map(x=>x.period))].sort().reverse();
@@ -380,7 +380,7 @@ export default function SurveyKepuasan(){
     return <details className="sk-form-status-details"><summary><span className={'sk-form-status-pill '+(active?'active':filled?'done':'draft')}>{headline}</span><small>{linkTotal?linkTotal+' link dibuat':f.response_count?f.response_count+' respons':'Belum ada link'}</small><ChevronDown size={13}/></summary><div className="sk-form-status-breakdown">{metrics.map(([label,count,key])=><span className={'sk-form-status-metric '+key} key={key}><i>{count}/{total||linkTotal||1}</i>{label}</span>)}</div></details>;
   };
   const rowsFor=(list,linkStats={})=>list.map(x=>{
-    if(x.open)return [<Duo top={<span className="sk-csr-plain">{x.customerNo}</span>} sub="Belum ditutup"/>,<b className="sk-cust">{x.customer}</b>,...(admin?[x.sales.join(', '),<Items list={x.items}/>]:[]),<span className="sk-tag s0">Belum ditutup</span>];
+    if(x.open)return [<Duo top={<span className="sk-csr-plain">{x.customerNo}</span>} sub="Belum cut off"/>,<b className="sk-cust">{x.customer}</b>,...(admin?[x.sales.join(', '),<Items list={x.items}/>]:[]),<span className="sk-tag s0">Belum cut off</span>];
     const f=forms.find(f=>f.customer_no===x.customerNo&&f.period===x.period);
     const d=daysLeft(f);
     return [<Duo top={<button type="button" className="sk-csr" title="Lihat form" onClick={()=>openView({x,f})}>{x.customerNo}</button>} sub={selected?null:x.period?periodLabel(x.period):null}/>,<b className="sk-cust">{x.customer}</b>,...(admin?[x.sales.join(', '),<Items list={x.items}/>]:[]),<span className="sk-statuscell">{statusCell(f,x,linkStats[f?.id])}{d!=null&&d<=14&&<Countdown f={f}/>}</span>];
@@ -485,7 +485,7 @@ export default function SurveyKepuasan(){
         <div className="sk-title"><h2>Tren Respons Survey</h2></div>
         <TrendChart forms={forms}/>
       </section>
-      {admin&&cov&&(()=>{const n=v=>v.toLocaleString('id-ID'),now=new Date(),current=now.getFullYear()+' T'+Math.ceil((now.getMonth()+1)/3);
+      {cov&&(()=>{const n=v=>v.toLocaleString('id-ID'),now=new Date(),current=now.getFullYear()+' T'+Math.ceil((now.getMonth()+1)/3);
         const stale=cov.periods.some(x=>x.masuk==null),covPeriods=cov.periods.filter(x=>!stale&&/^\d{4} T\d$/.test(x.period)&&(x.period<=current||pv)).slice(0,4),noEst=cov.periods.find(x=>x.period==='Tanpa estimasi');
         return <section className="sk-panel sk-cov-card sk-dash-coverage">
           <div className="sk-title"><h2>Cakupan Data SO per Periode</h2></div>
@@ -630,7 +630,7 @@ export default function SurveyKepuasan(){
       <Pager total={list.length} page={mpage} per={PER} onPage={setMpage}/>
     </section></>;
   })()}
-  {page==='Form survei'&&!view&&<FormList {...{records:[...(fst?records.filter(x=>fst.includes(x.status)):records),...(pvs==null&&!fst?(data?.open||[]).filter(x=>inS(fs,x.sales||[])&&inS(fc,[x.customerNo])&&inS(fp,x.items||[])):[])],forms,admin,can,busy,run,reload,search,find,rowsFor,urlOf,openView}} chips={formChips} heads={tableHeads} sort={l=>sortBy(l,ordAcc[srt.k])} page={mpage} setPage={setMpage}/>}
+  {page==='Form survei'&&!view&&<FormList {...{records:[...(fst?records.filter(x=>fst.includes(x.status)):records),...(!fst?(data?.open||[]).filter(x=>(x.period?inP(x.period,x.months):pvs==null)&&inS(fs,x.sales||[])&&inS(fc,[x.customerNo])&&inS(fp,x.items||[])):[])],forms,admin,can,busy,run,reload,search,find,rowsFor,urlOf,openView}} chips={formChips} heads={tableHeads} sort={l=>sortBy(l,ordAcc[srt.k])} page={mpage} setPage={setMpage}/>}
   {page==='Form survei'&&view&&(()=>{const {x}=view,f=(data.forms||[]).find(g=>g.id===view.f?.id)||view.f,done=!!f?.answers;
     const qs=f?.questions||data.activeQuestions||data.templates?.[0]?.questions||[];
     const form={period:x.period,customer:x.customer,sales:x.sales.join(', '),version:data.activeVersion,...f,questions:qs,items:vitems||f?.items||x.items||[]};
