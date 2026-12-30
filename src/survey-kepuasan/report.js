@@ -137,7 +137,10 @@ export async function downloadReport(type, title, sections, meta){
 
 // Ekspor PDF/Excel mengikuti isi halaman Laporan (KPI, empat kartu detail, resume, dan tabel bawah).
 const tierOf=v=>v>=4.5?'Sangat Puas':v>=4?'Puas':v>=3?'Cukup':'Kurang';
-export function laporanKpi(rep){return rep.kpi}
+export function laporanKpi(rep){
+  const mean=l=>l.length?l.reduce((a,x)=>a+x.v,0)/l.length:null;
+  return [['Keseluruhan (CSI)',rep.kpi[0][1]],['Nilai Product',f1(mean(rep.prod))],['Nilai Layanan',f1(mean(rep.asp))],['Nilai Kepuasan',rep.kpi[2][1]],['Nilai Rekomendasi',rep.kpi[1][1]]];
+}
 export function laporanSections(rep, base){
   const pct=v=>v==null?'–':f1(v)+'%';
   const avgOf=l=>l.length?l.reduce((a,x)=>a+x.v,0)/l.length:null;

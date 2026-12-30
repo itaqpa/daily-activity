@@ -773,7 +773,7 @@
 .sk-dash-row2b {display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:16px;margin-bottom:16px}
 .sk-dash-row2b>.sk-panel {margin:0}
 .sk-dash-row3 {display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:16px;margin-bottom:16px}
-.sk .sk-panel.sk-warn {margin:0 0 16px}
+.sk .sk-panel.sk-warn {margin:10px 0 16px}
 .sk-pagehead+.sk-panel {margin-top:0}
 .sk-dash-row1>.sk-panel,.sk-dash-row2>.sk-panel,.sk-dash-row3>.sk-panel {margin:0}
 
@@ -2221,6 +2221,7 @@
 .sk-dr-modes button{text-align:left;border:0;background:none;padding:9px 12px;border-radius:9px;font-size:13.5px;font-weight:600;color:#334155;cursor:pointer}
 .sk-dr-modes button:hover{background:#eef2ff}
 .sk-dr-modes button.on{background:#2563eb;color:#fff}
+.sk-dr-modes button.cur{background:#e0e7ff;color:#3730a3}
 .sk-dr-listbox{padding:12px;display:grid;gap:8px;align-content:start;min-width:0}
 .sk-dr-search{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:9px;padding:8px 11px;font-size:13px;outline:none}
 .sk-dr-search:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.15)}
@@ -2294,3 +2295,13 @@
 .sk .sk-ftool .sk-fm-trigger{height:38px;padding:0 14px;border-radius:11px;background:#fff;border:1px solid var(--line);font-size:13px}
 .sk .sk-ftool .sk-freset{height:38px;display:inline-flex;align-items:center;gap:6px}
 .sk .sk-ftool-dl{align-items:center}
+/* Pratinjau Form inputan di panel sempit: satu kolom agar judul dan titik nilai tidak bertumpuk */
+.sk-print-layout>.sk-pvinput {container-type:inline-size}
+@container (max-width:1000px){.sk-pvinput .qf2{grid-template-columns:220px minmax(0,1fr)}.sk-pvinput .qf2 .two,.sk-pvinput .qf2 section.full .body{grid-template-columns:minmax(0,1fr)}.sk-pvinput .qf2 .two>section.tall{grid-row:auto}.sk-pvinput .qf2 .p{min-width:0}.sk-pvinput .qf2-static-dots svg{max-width:100%}}
+@container (max-width:560px){.sk-pvinput .qf2{grid-template-columns:minmax(0,1fr)}.sk-pvinput .qf2 aside{position:static;height:auto}}
+/* Garis penghubung selalu di belakang angka */
+.qf2 .p {isolation:isolate}
+.qf2 .p label {z-index:auto}
+.qf2 .p label::before {z-index:0}
+/* Laptop: empat report jadi dua baris supaya nama tidak terpotong */
+@media(min-width:741px) and (max-width:1600px){.sk-ldet{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.sk-ldet>.sk-rcard:nth-child(2){grid-column:auto}}
