@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { FileText, FileSpreadsheet, Funnel, LayoutDashboard, Database, Files, ClipboardList, ChartColumn, ArrowRight, CalendarDays, ShieldCheck, ClipboardPen, CircleCheck, Send, Grip, Power, Users, BarChart3, Plus, Trash2, ChevronUp, ChevronDown, Pencil, Info, Download, Copy, X, RefreshCw, Check, ArrowLeft, Sun, Moon, Sparkles, Search, FilePlus, Target, ThumbsUp, Star, TriangleAlert, Package, Layers, Link2, MessageCircle, Trophy, Medal, Clock, CircleX, SquarePen, Printer, Headphones, Heart, Lightbulb, Lock, MoreHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
 import { AnswerForm, request, removeRequest } from './form';
+import { apiUrl } from '../api';
 import ForbiddenAccess from '../components/layouts/commons/ForbiddenAccess';
 import { Outlet } from 'react-router-dom';
 import { ThanksCard } from './thanks';
@@ -41,7 +42,8 @@ function DateRangeFilter({value,onChange,all}){
   const open=e=>{const r=e.currentTarget.getBoundingClientRect();setPos({x:Math.max(8,Math.min(r.right-560,window.innerWidth-568)),y:r.bottom+8});setDraft(value?.ranges?value.ranges.map(rg=>({...rg})):[]);setMode('Triwulan');setQ('')};
   const toggle=it=>setDraft(c=>c.some(x=>x.key===it.key)?c.filter(x=>x.key!==it.key):[...c,{key:it.key,label:it.label,from:it.from,to:it.to}]);
   const labelOf=arr=>!arr.length?null:arr.length===1?arr[0].label:arr.length+' periode';
-  const apply=()=>{onChange(draft.length?{ranges:draft.map(d=>({from:d.from,to:d.to})),label:labelOf(draft)}:null);setPos(null)};
+  const apply=()=>{onChange(draft.length?{ranges:draft.map(d=>({key:d.key,label:d.label,from:d.from,to:d.to})),label:labelOf(draft)}:null);setPos(null)};
+  const removeChip=k=>setDraft(c=>c.filter(x=>x.key!==k));
   const shown=draft.length?labelOf(draft):'Semua Periode';
   const text=value?(value.label||shown):'Seluruh data';
   return <>
@@ -52,6 +54,7 @@ function DateRangeFilter({value,onChange,all}){
         <input className="sk-dr-search" placeholder={'Cari '+mode.toLowerCase()+'…'} aria-label={'Cari '+mode} value={q} onChange={e=>setQ(e.target.value)}/>
         <div className="sk-dr-list">{list.map(it=><button type="button" key={it.key} className={draft.some(x=>x.key===it.key)?'on':''} onClick={()=>toggle(it)}>{it.label}</button>)}{!list.length&&<p className="sk-dr-empty">{items[mode]?.length?'Tidak ada yang cocok.':'Belum ada data '+mode.toLowerCase()+'.'}</p>}</div>
       </div>
+      {draft.length>0&&<div className="sk-dr-chips">{draft.map(d=><button type="button" className="sk-dr-chip" key={d.key} onClick={()=>removeChip(d.key)} title={'Hilangkan '+d.label}>{d.label}<X size={12}/></button>)}</div>}
       <div className="sk-dr-foot"><span>Pilihan: <b>{shown}</b></span><span><button type="button" onClick={()=>{setDraft([]);onChange(null);setPos(null)}}>Reset</button><button type="button" className="sk-btn-primary" onClick={apply}>Terapkan</button></span></div>
     </div></>}
   </>;
@@ -185,7 +188,7 @@ function PrintSummary({forms}){
     <div className="sk-print-conclusion"><h3><Lightbulb size={16}/> Kesimpulan Singkat</h3><p>{conclusion}</p><small>{respondentCount?'Berdasarkan '+respondentCount+' jawaban responden di form ini.':'Belum ada jawaban di form ini.'}</small></div>
   </aside>;
 }
-function RespondentPanel({responses=[],summaryForms=[],links=[],total=0,loading=false,selectedId,onSelect,customer,formContext,onCopyLink,onSendLink,onMarkMessageSent}){
+function RespondentPanel({responses=[],summaryForms=[],links=[],total=0,loading=false,selectedId,onSelect,customer,formContext,locked='',onCopyLink,onSendLink,onMarkMessageSent}){
   const [query,setQuery]=useState(''),[page,setPage]=useState(0),[status,setStatus]=useState('filled'),[openLinkId,setOpenLinkId]=useState(null),[sendTarget,setSendTarget]=useState(null),[recipient,setRecipient]=useState('new'),[phone,setPhone]=useState(''),[phoneError,setPhoneError]=useState(''),[feedback,setFeedback]=useState(null),per=6;
   const linkNumbers=new Map([...links].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)||String(a.id).localeCompare(String(b.id))).map((link,index)=>[link.id,index+1]));
   const filledItems=responses.length?responses.map((response,index)=>{const answers=toMap(response.answers);return {...response,index,name:answers.name||answers.nama||'Responden '+(index+1),company:answers.company||answers.perusahaan||customer||'Pelanggan',filled:true}}):summaryForms.map((form,index)=>({id:form.id,index,name:form.customer||'Customer '+(index+1),company:form.sales||'Sales tidak tersedia',submitted_at:form.submitted_at,isForm:true,filled:true}));
@@ -203,7 +206,7 @@ function RespondentPanel({responses=[],summaryForms=[],links=[],total=0,loading=
     <div className="sk-respondent-progress"><div><ChartColumn size={16}/><span>Progress Pengisian<b>{progress}%</b></span></div><div className="sk-respondent-progress-bar"><i style={{width:progress+'%'}}/></div><small>{filledCount} / {items.length}</small></div>
     {loading?<p className="sk-respondent-empty">Memuat daftar responden...</p>:!filtered.length?<p className="sk-respondent-empty">{items.length?'Tidak ada data yang cocok dengan filter.':'Belum ada responden atau link aktif.'}</p>:<>
       <div className="sk-respondent-list">{visible.map(item=>{const active=item.filled&&item.id===selectedId;const reminder=item.link?.message_reminder_at;const avatar=<span className="sk-respondent-avatar">{item.filled?item.name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase():<Link2 size={15}/>}</span>,copy=<span className="sk-respondent-copy"><b>{item.name}</b><small>{item.company}</small><small>{format(item.submitted_at)}</small>{reminder&&<small className={'sk-respondent-reminder '+(new Date(reminder)<=new Date()?'due':'')}>{new Date(reminder)<=new Date()?'Pengingat perlu dikirim':'Pengingat '+format(reminder)}</small>}</span>,statusTag=<span className={'sk-respondent-status '+(item.filled?'filled':'unfilled')}>{item.filled?'Terisi':'Belum Terisi'}</span>;
-        return item.filled?<div className={'sk-respondent-filled-entry'+(active?' active':'')} key={item.id}><button type="button" className="sk-respondent-select" onClick={()=>onSelect(item.id,!!item.isForm)}>{avatar}{copy}{statusTag}</button>{active&&<button type="button" className="sk-respondent-feedback" onClick={()=>setFeedback({...formContext,answers:item.answers||formContext?.answers,customer:item.company||formContext?.customer})} title="Kirim feedback"><MessageCircle size={13}/><span>Kirim Feedback</span></button>}<span className="sk-respondent-arrow">{active?<CircleCheck size={17}/>:<ArrowRight size={15}/>}</span></div>:<div className="sk-respondent-link-entry" key={item.id}><button type="button" className={'sk-respondent-item unfilled'+(openLinkId===item.link.id?' active':'')} aria-expanded={openLinkId===item.link.id} onClick={()=>setOpenLinkId(openLinkId===item.link.id?null:item.link.id)}>{avatar}{copy}{statusTag}<span className="sk-respondent-arrow"><ArrowRight size={15}/></span></button>{openLinkId===item.link.id&&<div className="sk-respondent-link-menu"><button type="button" onClick={()=>onCopyLink?.(item.link)}><Copy size={14}/> Salin Link</button><button type="button" onClick={()=>{setSendTarget(item.link);setRecipient(item.link.message_phone?'previous':'new');setPhone(item.link.message_phone||'');setPhoneError('')}}><MessageCircle size={14}/> {item.link.message_sent_at?'Kirim pengingat':'Kirim Pesan'}</button></div>}</div>})}</div>
+        return item.filled?<div className={'sk-respondent-filled-entry'+(active?' active':'')} key={item.id}><button type="button" className="sk-respondent-select" onClick={()=>onSelect(item.id,!!item.isForm)}>{avatar}{copy}{statusTag}</button>{active&&(locked?<button type="button" className="sk-respondent-feedback" disabled title={locked}><Lock size={13}/><span>Terkunci</span></button>:<button type="button" className="sk-respondent-feedback" onClick={()=>setFeedback({...formContext,answers:item.answers||formContext?.answers,customer:item.company||formContext?.customer})} title="Kirim feedback"><MessageCircle size={13}/><span>Kirim Feedback</span></button>)}<span className="sk-respondent-arrow">{active?<CircleCheck size={17}/>:<ArrowRight size={15}/>}</span></div>:<div className="sk-respondent-link-entry" key={item.id}><button type="button" className={'sk-respondent-item unfilled'+(openLinkId===item.link.id?' active':'')} aria-expanded={openLinkId===item.link.id} onClick={()=>setOpenLinkId(openLinkId===item.link.id?null:item.link.id)}>{avatar}{copy}{statusTag}<span className="sk-respondent-arrow"><ArrowRight size={15}/></span></button>{openLinkId===item.link.id&&<div className="sk-respondent-link-menu"><button type="button" onClick={()=>onCopyLink?.(item.link)}><Copy size={14}/> Salin Link</button><button type="button" onClick={()=>{setSendTarget(item.link);setRecipient(item.link.message_phone?'previous':'new');setPhone(item.link.message_phone||'');setPhoneError('')}}><MessageCircle size={14}/> {item.link.message_sent_at?'Kirim pengingat':'Kirim Pesan'}</button></div>}</div>})}</div>
       <div className="sk-respondent-pager"><button type="button" aria-label="Halaman sebelumnya" disabled={current===0} onClick={()=>setPage(current-1)}>&lsaquo;</button>{Array.from({length:pages},(_,i)=>i).slice(Math.max(0,current-1),Math.min(pages,current+2)).map(i=><button type="button" key={i} className={i===current?'active':''} onClick={()=>setPage(i)}>{i+1}</button>)}{pages>3&&<span>... {pages}</span>}<button type="button" aria-label="Halaman berikutnya" disabled={current>=pages-1} onClick={()=>setPage(current+1)}>&rsaquo;</button></div>
     </>}
     {feedback&&<ThanksCard key={feedback.id||feedback.submitted_at||feedback.customer} form={feedback} phoneOptions={links.filter(link=>link.message_phone).map(link=>({id:link.id,label:'Link '+linkNumbers.get(link.id),phone:link.message_phone}))} onClose={()=>setFeedback(null)}/>}
@@ -287,7 +290,7 @@ function FormList({records,forms,admin,can,lockOf,busy,run,reload,search,find,ch
   });
   const exportRows=()=>run(()=>downloadReport('Excel','Form Survei Kepuasan',{'Form survei':[['No. CSR','Customer','Periode',...(admin?['Sales','Barang']:[]),'Status','Sumber jawaban'],...picked.map(x=>[x.customerNo,x.customer,periodLabel(x.period),...(admin?[x.sales.join(', '),x.items.map(itemName).join(', ')]:[]),x.status,formOf(x)?.answers?formOf(x).source:''])]}));
   const actions=x=>{if(x.open)return null;const f=formOf(x),stats=statsOf(f),hasStats=!!f&&(f.link_total!=null||!!linkStats[f.id]),activeLinks=!f?0:hasStats?Number(stats.link_unsent||0)+Number(stats.link_waiting||0)+Number(stats.link_reminder||0):(f.token&&!f.link_used_at&&!f.link_revoked_at?1:0),options=[];
-    if(f?.answers)options.push({label:'Kirim feedback',icon:MessageCircle,onClick:()=>openFeedback(x,f)});
+    if(f?.answers)options.push(lockOf(x.period)?{label:'Kirim feedback (terkunci)',icon:Lock,disabled:true}:{label:'Kirim feedback',icon:MessageCircle,onClick:()=>openFeedback(x,f)});
     if(can?.form?.create&&f){options.push(!activeLinks&&lockOf(x.period)?{label:'Generate link (terkunci)',icon:Lock,disabled:true}:{label:activeLinks?'Kelola link':'Generate link',icon:Link2,onClick:()=>openView({x,f})});if(can?.form?.edit&&Number(stats.link_unsent||0)>0)options.push({label:'Kirim link',icon:Send,onClick:()=>openFormMessenger(x,f,'send')});if(can?.form?.edit&&Number(stats.link_reminder||0)>0)options.push({label:'Kirim pengingat',icon:Clock,onClick:()=>openFormMessenger(x,f,'remind')});if(activeLinks>0)options.push({label:'Isi form',icon:SquarePen,onClick:()=>window.open('/survei-pelanggan?form='+encodeURIComponent(f.id),'_blank','noopener,noreferrer')})}
     if(can?.form?.create&&!f)options.push(lockOf(x.period)?{label:'Buat form (terkunci)',icon:Lock,disabled:true}:{label:'Buat form',icon:Plus,onClick:()=>create([x])});
     return <RowActionMenu options={options} disabled={busy||!options.length}/>};
@@ -325,6 +328,24 @@ export default function SurveyKepuasan(){
   async function reload(){set(await request('master'));setMrows(null)}
   async function run(fn){working(true);fail('');try{await fn()}catch(e){fail(e.message)}finally{working(false)}}
   useEffect(()=>{run(reload)},[]);
+  // Realtime: dengar event SSE dari server; begitu ada perubahan, langsung tarik data baru (tanpa refresh manual).
+  const silentRef=useRef(false);silentRef.current=busy;
+  useEffect(()=>{let live=true,t=null;
+    const refresh=()=>{if(!live||silentRef.current||document.hidden)return;request('master').then(d=>{if(live&&!silentRef.current)set(d)}).catch(()=>{})};
+    const debounced=()=>{clearTimeout(t);t=setTimeout(refresh,250)};
+    const onVis=()=>{if(!document.hidden)refresh()};
+    let es=null;
+    const connect=()=>{
+      const token=localStorage.getItem('token');if(!token||!live)return;
+      es=new EventSource(apiUrl('survey-kepuasan/stream?token='+encodeURIComponent(token)));
+      es.addEventListener('change',debounced);
+      es.onerror=()=>{es?.close();es=null;if(live)setTimeout(connect,5000)};
+    };
+    connect();
+    const timer=setInterval(refresh,60000); // cadangan bila SSE terputus
+    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',onVis);
+    return()=>{live=false;clearTimeout(t);clearInterval(timer);es?.close();window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',onVis)};
+  },[]);
   useEffect(()=>{if(page!=='Dashboard'||!(data?.admin||data?.can?.dashboard?.view))return;let live=true;const q=encodeURIComponent(JSON.stringify({type:ptype,pv,fs,fc,fp}));request('master/coverage?f='+q).then(r=>live&&setCov(r.soStats)).catch(()=>{});return()=>{live=false}},[page,data,ptype,pv,fs,fc,fp]);
   useEffect(()=>{if(page==='Data master'&&(data?.admin||can?.data_survey?.view)&&!mrows)request('master/rows').then(r=>setMrows(r.rows.map(x=>({...x,_h:Object.values(x).join(' ').toLowerCase()})))).catch(e=>fail(e.message))},[page,data,mrows]);
   const dmTab=data?.admin?mtab:'so';
@@ -463,11 +484,10 @@ export default function SurveyKepuasan(){
     return <>
     {/* ── KPI row: 5 cards full width ── */}
     <div className="sk-kpi-grid sk-kpi-grid-ref">
-      {[[Users,'Total Responden',done,records.length.toLocaleString('id-ID')+' target form','#6366f1'],
+      {[[Users,'Total Responden',done.toLocaleString('id-ID')+' / '+records.length.toLocaleString('id-ID'),'cakupan survey '+share(done,records.length)+'%','#6366f1'],
         [Star,'Rata-rata Kepuasan',avgSat==null?'—':avgSat.toFixed(2),'/ 5','#22c55e'],
         [ThumbsUp,'Tingkat Kepuasan',avgSat==null?'—':Math.round(avgSat/5*100)+'%','berdasarkan skor rata-rata','#f59e0b'],
         [BarChart3,'NPS',nps==='—'?'—':(nps>=0?'+':'')+nps,'Indeks rekomendasi','#3b82f6'],
-        [CircleCheck,'Cakupan Survey',share(done,records.length)+'%',done.toLocaleString('id-ID')+' / '+records.length.toLocaleString('id-ID')+' target','#10b981'],
       ].map(([Icon,label,value,note,accent],index)=><section className={'sk-kpi sk-kpi-tone-'+index} key={label}>
           <div className="sk-kpi-head"><div className="sk-kpi-ic" style={{'--kpi-accent':accent}}><Icon size={14}/></div><span>{label}</span></div>
           <div className="sk-kpi-val"><strong>{typeof value==='number'?value.toLocaleString('id-ID'):value}</strong><small>{note}</small></div>
@@ -518,7 +538,7 @@ export default function SurveyKepuasan(){
         <ReportCardHead icon={Package} title="Report Product" onClick={()=>go('Laporan')}/>
         <p className="sk-dash-report-sub">Kepuasan terhadap produk (EJM, EJF, SWG, dll).</p>
         <div className="sk-product-summary">
-          <div className="sk-score-ring" style={{'--score':avgSat==null?0:Math.min(100,avgSat/5*100)}}><div><b>{avgSat==null?'—':avgSat.toFixed(2)}</b><small>/ 5</small></div></div>
+          <div className="sk-score-ring" style={{'--score':avgSat==null?0:Math.min(100,avgSat/5*100)}}><div><b>{avgSat==null?'—':Math.round(avgSat/5*100)+'%'}</b><small>Kepuasan</small></div></div>
           <div className="sk-score-legend">{[['Sangat Puas',satisf[0],'#5556ec'],['Puas',satisf[1],'#51a4f5'],['Cukup Puas',satisf[2],'#ffc13d'],['Tidak Puas',satisf[3],'#ef4444']].map(([label,count,color])=><div key={label}><i style={{background:color}}/><span>{label}</span><b>{share(count,satisf.reduce((a,b)=>a+b,0))}%</b></div>)}</div>
         </div>
         <div className="sk-report-mini-title">Top Produk</div>
@@ -528,13 +548,15 @@ export default function SurveyKepuasan(){
       <section className="sk-panel sk-dash-report-card sk-service-report">
         <ReportCardHead icon={Headphones} title="Report Layanan" onClick={()=>go('Laporan')}/>
         <p className="sk-dash-report-sub">Evaluasi kualitas layanan.</p>
+        {(()=>{const aAvg=rep.asp?.length?rep.asp.reduce((a,x)=>a+x.v,0)/rep.asp.length:null;return <div className="sk-service-resume"><div className="sk-service-resume-main"><b>{aAvg==null?'—':Math.round(aAvg/5*100)+'%'}</b><small>Kepuasan layanan</small></div><div className="sk-service-resume-side"><span>{aAvg==null?'—':aAvg.toFixed(2)}<em>/ 5</em></span><span>{rep.asp?.length||0} aspek</span></div></div>;})()}
+        <div className="sk-service-list-title">Rincian aspek</div>
         <div className="sk-report-rank-list sk-service-ranks">{topAspects.map(x=><div className="sk-report-rank" key={x.name}><span title={x.name}>{x.name}</span><i><b style={{width:Math.max(4,x.v/5*100)+'%'}}/></i><strong>{x.v.toFixed(2)}</strong></div>)}{!topAspects.length&&<small className="sk-empty-sm">Belum ada penilaian layanan.</small>}</div>
       </section>
 
       <section className="sk-panel sk-dash-report-card sk-satisfaction-report">
         <ReportCardHead icon={Heart} title="Report Kepuasan" onClick={()=>go('Laporan')}/>
         <p className="sk-dash-report-sub">Tingkat kepuasan pelanggan secara keseluruhan.</p>
-        <div className="sk-satisfaction-summary"><div className="sk-satisfaction-gauge"><div><b>{csiNum==null?'—':csiNum.toFixed(1)+'%'}</b><small>Customer Satisfaction Index</small></div></div><div className="sk-satisfaction-kpis"><div><small>CSI</small><b>{csiNum==null?'—':csiNum.toFixed(1)+'%'}</b></div><small className="sk-csi-caption">Indeks kepuasan pelanggan</small></div></div>
+        <div className="sk-satisfaction-summary sk-csi-single"><div className="sk-csi-stars"><div className="sk-stars" role="img" aria-label={csiNum==null?'Belum ada nilai':(csiNum/20).toFixed(2)+' dari 5 bintang'}><span className="sk-stars-base">★★★★★</span><span className="sk-stars-fill" style={{width:(csiNum==null?0:Math.min(100,csiNum))+'%'}}>★★★★★</span></div><b>{csiNum==null?'—':(csiNum/20).toFixed(2)}<em> / 5</em></b><small>Customer Satisfaction Index · Indeks kepuasan pelanggan</small></div></div>
         <div className="sk-report-mini-title">Distribusi Kepuasan</div>
         <div className="sk-score-bars">{scoreDist.map((count,i)=><div className="sk-score-bar" key={i}><b>{share(count,scoreDist.reduce((a,b)=>a+b,0))}%</b><i><span style={{height:Math.max(3,count/scoreMax*100)+'%'}}/></i><small>{i+1}</small></div>)}</div>
       </section>
@@ -544,7 +566,7 @@ export default function SurveyKepuasan(){
         <p className="sk-dash-report-sub">Faktor utama memilih AQPA.</p>
         <div className="sk-factor-bars">{(rep.fak||[]).slice(0,4).map(x=><div className="sk-factor-bar" key={x.name}><b>{share(x.n,done)}%</b><i style={{height:Math.max(4,share(x.n,done))+'%'}}/><small title={x.name}>{x.name}</small></div>)}{!rep.fak?.length&&<small className="sk-empty-sm">Belum ada faktor pilihan.</small>}</div>
         <div className="sk-nps-head"><div className="sk-report-mini-title">NPS Distribution</div><b className="sk-nps-value">NPS {npsNum==null?'—':(npsNum>=0?'+':'')+npsNum}</b></div>
-        <div className="sk-nps-stacked">{npsGroups.map((v,i)=><span key={i} style={{flexGrow:v}} className={'tone-'+i}>{share(v,npsGroups.reduce((a,b)=>a+b,0))}%</span>)}</div>
+        <div className="sk-nps-stacked">{npsGroups.map((v,i)=>{const total=npsGroups.reduce((a,b)=>a+b,0),name=['Promoter (9–10)','Passive (7–8)','Detractor (0–6)'][i];return <span key={i} style={{flexGrow:v}} className={'tone-'+i} data-tip={name+': '+v.toLocaleString('id-ID')+' responden ('+share(v,total)+'%)'}>{share(v,total)}%</span>})}</div>
         <div className="sk-nps-legend"><span>Promoter {share(npsGroups[0],npsGroups.reduce((a,b)=>a+b,0))}%</span><span>Passive + Detractor {share(npsGroups[1]+npsGroups[2],npsGroups.reduce((a,b)=>a+b,0))}%</span></div>
       </section>
     </div>
@@ -650,8 +672,8 @@ export default function SurveyKepuasan(){
           {can?.form?.export&&['PDF','Word'].map(t=><button key={t} type="button" disabled={busy} title={'Unduh form cetak ('+t+')'} onClick={()=>run(()=>downloadPaper(t,form))}><FileText size={17} className={t==='PDF'?'ic-pdf':'ic-word'}/> {t}</button>)}
         </div>
       </header>
-        {mode==='input'?<div className="sk-print-layout"><PrintSummary forms={formAnswers}/><div className="sk sk-public sk-previewbox sk-pvinput"><AnswerForm key={(f?.id||'new')+'i'+form.items.join()+(selectedResponse?.id||'')} form={selectedResponse?{...form,answers:selectedResponse.answers}:form} customerView preview readOnly note={note}/></div><RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={formAnswers.length} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/></div>
-        :<div className="sk-print-layout"><PrintSummary forms={formAnswers}/><div className="sk-print-sheet"><PaperView form={printForm} id={(f?.id||'new')+form.items.join()+(selectedResponse?.id||f?.submitted_at||'')}/></div><RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={formAnswers.length} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/></div>}
+        {mode==='input'?<div className="sk-print-layout"><PrintSummary forms={formAnswers}/><div className="sk sk-public sk-previewbox sk-pvinput"><AnswerForm key={(f?.id||'new')+'i'+form.items.join()+(selectedResponse?.id||'')} form={selectedResponse?{...form,answers:selectedResponse.answers}:form} customerView preview readOnly note={note}/></div><RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={formAnswers.length} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} locked={lockOf(form.period)} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/></div>
+        :<div className="sk-print-layout"><PrintSummary forms={formAnswers}/><div className="sk-print-sheet"><PaperView form={printForm} id={(f?.id||'new')+form.items.join()+(selectedResponse?.id||f?.submitted_at||'')}/></div><RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={formAnswers.length} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} locked={lockOf(form.period)} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/></div>}
     </div>})()}
   {page==='Master pertanyaan'&&isSurveySuperAdmin(authUser)&&data.templates[0]&&(()=>{
     const active=data.templates[0],archive=data.templates.slice(1);
@@ -756,7 +778,6 @@ export default function SurveyKepuasan(){
     const rc=(cls,Icon,title,sub,onDetail,body)=><section className={'sk-rcard '+cls} key={title}><header><span className="ic"><Icon size={19}/></span><div className="tt"><h3>{title}</h3><p>{sub}</p></div><button type="button" className="lnk" onClick={onDetail}>Lihat Detail<ArrowRight size={14}/></button></header>{body}</section>;
     return <div className="sk-rp">
     <div className="sk-lkpi">
-      {kpi(Target,'Keseluruhan',rep.kpi[0][1],rep.csi==null?'CSI · belum ada nilai':'CSI · '+(rep.csi>=80?'mencapai':'di bawah')+' target 80%',r=>r.csi,' p.p.',1,'main k-csi',<div className="bar"><u style={{width:Math.min(100,rep.csi||0)+'%'}}/><s title="Target 80%"/></div>)}
       {kpi(Package,'Nilai Product',pAvg==null?'–':f1(pAvg),rep.prod.length+' produk dinilai · skala 5',r=>avgOf(r.prod),'',1,'k-prod',<div className="cols" aria-hidden="true">{prodTop.map(x=><i key={x.name} title={x.name+' · '+f1(x.v)} style={{height:Math.max(10,x.v/5*100)+'%'}}/>)}</div>)}
       {kpi(Layers,'Nilai Layanan',aAvg==null?'–':f1(aAvg),aHi+' dari '+rep.asp.length+' aspek skor ≥ 4',r=>avgOf(r.asp),'',1,'k-layan',<div className="split" aria-hidden="true"><i className="hi" style={{flexGrow:aHi}}/><i className="lo" style={{flexGrow:rep.asp.length-aHi}}/></div>)}
       {kpi(Star,'Nilai Kepuasan',rep.kpi[2][1],'Rata-rata penilaian umum (skala 5)',r=>r.tot,'',1,'k-star',<div className="stars" aria-hidden="true"><span>★★★★★</span><b style={{'--f':Math.max(0,Math.min(100,(rep.tot||0)/5*100))+'%'}}>★★★★★</b></div>)}
