@@ -10,45 +10,23 @@
 -- data_survey view, import, edit      (Data Survey: sinkron SO, akun sales, periode aktif, tutup periode)
 -- master_pertanyaan view, edit        (Master pertanyaan)
 
--- Database lama pernah menyimpan divisi_id sebagai teks. Normalisasi agar
--- penyalinan izin di bawah selalu memakai ID integer yang sesuai dengan divisis.id.
+-- Pastikan nilai divisi lama bisa dipetakan sebelum menyalin izin.
 DO $$
-DECLARE
-  current_type TEXT;
 BEGIN
-  SELECT data_type INTO current_type
-  FROM information_schema.columns
-  WHERE table_schema = current_schema()
-    AND table_name = 'jabatan_permissions'
-    AND column_name = 'divisi_id';
-
-  IF current_type IN ('text', 'character varying', 'character') THEN
-    UPDATE jabatan_permissions jp
-    SET divisi_id = d.id::text
-    FROM divisis d
-    WHERE UPPER(BTRIM(jp.divisi_id::text)) IN (
-      UPPER(BTRIM(d.kode_divisi)),
-      UPPER(BTRIM(d.nama_divisi)),
-      d.id::text
-    );
-
-    IF EXISTS (
-      SELECT 1 FROM jabatan_permissions
-      WHERE NULLIF(BTRIM(divisi_id::text), '') IS NOT NULL
-        AND BTRIM(divisi_id::text) !~ '^[0-9]+$'
-    ) THEN
-      RAISE EXCEPTION 'jabatan_permissions.divisi_id berisi kode yang tidak cocok dengan divisis; migration dihentikan agar hak akses tidak hilang';
-    END IF;
-  END IF;
-
-  IF current_type IS NOT NULL AND current_type <> 'integer' THEN
-    ALTER TABLE jabatan_permissions
-      ALTER COLUMN divisi_id TYPE INTEGER
-      USING CASE
-        WHEN NULLIF(BTRIM(divisi_id::text), '') IS NULL THEN NULL
-        WHEN BTRIM(divisi_id::text) ~ '^[0-9]+$' THEN BTRIM(divisi_id::text)::integer
-        ELSE NULL
-      END;
+  IF EXISTS (
+    SELECT 1
+    FROM jabatan_permissions jp
+    WHERE NULLIF(BTRIM(jp.divisi_id::text), '') IS NOT NULL
+      AND BTRIM(jp.divisi_id::text) !~ '^[0-9]+$'
+      AND NOT EXISTS (
+        SELECT 1 FROM divisis d
+        WHERE UPPER(BTRIM(jp.divisi_id::text)) IN (
+          UPPER(BTRIM(d.kode_divisi)),
+          UPPER(BTRIM(d.nama_divisi))
+        )
+      )
+  ) THEN
+    RAISE EXCEPTION 'jabatan_permissions.divisi_id berisi nilai yang tidak cocok dengan divisis; migration dihentikan agar hak akses tidak hilang';
   END IF;
 END $$;
 
@@ -93,7 +71,7 @@ INSERT INTO jabatan_permissions (jabatan_id, permission_id, data_scope, divisi_i
 SELECT DISTINCT jp.jabatan_id, np.id, jp.data_scope,
   CASE
     WHEN BTRIM(jp.divisi_id::text) ~ '^[0-9]+$' THEN BTRIM(jp.divisi_id::text)::integer
-    ELSE source_divisi.id
+    ELSE source_divisi.id::integer
   END
 FROM jabatan_permissions jp
 JOIN permissions op ON op.id = jp.permission_id
@@ -109,7 +87,7 @@ WHERE NOT EXISTS (
   WHERE x.jabatan_id = jp.jabatan_id AND x.permission_id = np.id
     AND x.divisi_id IS NOT DISTINCT FROM CASE
       WHEN BTRIM(jp.divisi_id::text) ~ '^[0-9]+$' THEN BTRIM(jp.divisi_id::text)::integer
-      ELSE source_divisi.id
+      ELSE source_divisi.id::integer
     END
 );
 
@@ -140,7 +118,7 @@ WHERE NOT EXISTS (
 
 -- Super Admin dan Admin: semua hak menu, lingkup ALL.
 INSERT INTO jabatan_permissions (jabatan_id, permission_id, data_scope, divisi_id)
-SELECT j.id, p.id, 'ALL', NULL
+SELECT j.id, p.id, 'ALL', NULL::integer
 FROM jabatans j CROSS JOIN permissions p
 WHERE j.nama_jabatan IN ('Super Admin','Admin') AND p.nama_permission LIKE 'survey_kepuasan_%'
   AND NOT EXISTS (SELECT 1 FROM jabatan_permissions x WHERE x.jabatan_id = j.id AND x.permission_id = p.id AND x.divisi_id IS NULL);
@@ -189,7 +167,7 @@ WITH defaults(jabatan_nama, menu_perm, scope) AS (VALUES
   ('Staff', 'survey_kepuasan_form_create',    'OWN')
 )
 INSERT INTO jabatan_permissions (jabatan_id, permission_id, data_scope, divisi_id)
-SELECT DISTINCT j.id, p.id, d.scope, NULL
+SELECT DISTINCT j.id, p.id, d.scope, NULL::integer
 FROM defaults d
 JOIN jabatans j ON LOWER(j.nama_jabatan) = LOWER(d.jabatan_nama)
 JOIN permissions p ON p.nama_permission = d.menu_perm
