@@ -2305,3 +2305,5 @@
 .qf2 .p label::before {z-index:0}
 /* Laptop: empat report jadi dua baris supaya nama tidak terpotong */
 @media(min-width:741px) and (max-width:1600px){.sk-ldet{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.sk-ldet>.sk-rcard:nth-child(2){grid-column:auto}}
+/* Fokus pencarian cukup ditandai di kotak luarnya */
+.sk .sk-fsearch input:focus-visible {outline:none}
