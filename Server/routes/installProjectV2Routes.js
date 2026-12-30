@@ -50,9 +50,21 @@ async function hasPerm(req, permName) {
 }
 
 async function canAccessProject(req, projectId) {
-  if (!(await hasPerm(req, 'install_project_view'))) return false;
+  const hasProjectView = await hasPerm(req, 'install_project_view');
+  const hasDailyAccess = (await hasPerm(req, 'daily_progress_view')) || (await hasPerm(req, 'daily_progress_create')) || (await hasPerm(req, 'daily_progress_edit'));
+  if (!hasProjectView && !hasDailyAccess) return false;
   const { scope, isSuperAdmin } = await getUserPermissionScope(pool, req.user, 'install_project_view');
-  if (isSuperAdmin) return true;
+  if (isSuperAdmin || (hasProjectView && scope === 'ALL')) return true;
+  // Leaders assigned daily progress permissions are restricted to projects
+  // whose leader name matches their account.
+  if (hasDailyAccess) {
+    const userName = req.user?.name || req.user?.username || '';
+    const { rows } = await pool.query(
+      `SELECT 1 FROM install_v2_projects WHERE id = $1 AND LOWER(TRIM(COALESCE(leader, ''))) = LOWER(TRIM($2))`,
+      [projectId, userName]
+    );
+    if (rows.length > 0) return true;
+  }
   if (!scope) return false;
   if (scope === 'ALL') return true;
   const userName = req.user?.name || req.user?.username || '';
@@ -336,14 +348,16 @@ async function hydrateProject(client, row) {
 }
 
 router.get('/projects', async (req, res) => {
-  if (!(await hasPerm(req, 'install_project_view'))) {
+  const hasProjectView = await hasPerm(req, 'install_project_view');
+  const hasDailyAccess = (await hasPerm(req, 'daily_progress_view')) || (await hasPerm(req, 'daily_progress_create')) || (await hasPerm(req, 'daily_progress_edit'));
+  if (!hasProjectView && !hasDailyAccess) {
     return res.status(403).json({ error: 'Akses ditolak: butuh izin install_project_view' });
   }
   try {
     const { scope, isSuperAdmin } = await getUserPermissionScope(pool, req.user, 'install_project_view');
 
     let result;
-    if (isSuperAdmin || scope === 'ALL') {
+    if (isSuperAdmin || (hasProjectView && scope === 'ALL')) {
       result = await pool.query('SELECT * FROM install_v2_projects ORDER BY no DESC');
     } else {
       const userName = req.user?.name || req.user?.username || '';

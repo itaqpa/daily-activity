@@ -241,6 +241,21 @@ function buildPdf(model){
      line(x+14,y+h-20,x+bw-14,y+h-20,MUTED,.5);const nm=toWin(it.name||'');if(nm)text(x+(bw-tw(nm,8.5,false))/2,y+h-8,nm,8.5,false,INK)});y+=h+12}
   });
  });
+ const photos=Array.isArray(model.photos)?model.photos:[];
+ for(let start=0;start<photos.length;start+=6){
+  newPage();
+  text(M,y+13,toWin('LAMPIRAN FOTO'),12,true,STEEL);y+=25;
+  text(M,y+1,toWin(model.title||'Laporan project'),8.5,false,MUTED);y+=14;
+  const gap=12,cw=(W-gap)/2,ch=(bottom()-y-2*gap)/3;
+  photos.slice(start,start+6).forEach((photo,k)=>{
+   const x=M+(k%2)*(cw+gap),t=y+Math.floor(k/2)*(ch+gap),id=start+k+1;
+   box(x,t,cw,ch,LINE,.7);
+   const iw=Number(photo.width)||800,ih=Number(photo.height)||600,scale=Math.min((cw-12)/iw,(ch-34)/ih),dw=iw*scale,dh=ih*scale;
+   const ix=x+(cw-dw)/2,it=t+5+(ch-30-dh)/2;
+   ops.push(`q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${ix.toFixed(2)} ${(PH-it-dh).toFixed(2)} cm /Im${id} Do Q`);
+   const cap=toWin(photo.caption||'Foto evidence');wrapText(cap,cw-12,7.2,false).slice(0,2).forEach((ln,j)=>text(x+6,t+ch-14+j*8,ln,7.2,false,MUTED));
+  });
+ }
  const total=pages.length,printed=toWin('Dicetak '+fmtTs(new Date().toISOString()));
  pages.forEach((p,i)=>{ops=p;
   {const ws=Math.min(PW,PH)*0.62;logo((PW-ws)/2,(PH-ws)/2,ws,true)}
@@ -249,13 +264,16 @@ function buildPdf(model){
   line(M,M+13,PW-M,M+13,LINE,.6);
   line(M,PH-M-FOOT+8,PW-M,PH-M-FOOT+8,LINE,.6);
   text(M,PH-M-FOOT+20,printed,7.2,false,MUTED);textR(PW-M,PH-M-FOOT+20,toWin(`Halaman ${i+1} dari ${total}`),7.2,false,MUTED)});
- const objs=['<< /Type /Catalog /Pages 2 0 R >>',`<< /Type /Pages /Kids [${pages.map((_,i)=>`${8+2*i} 0 R`).join(' ')}] /Count ${total} >>`,
+ const pageStart=8+photos.length;
+ const objs=['<< /Type /Catalog /Pages 2 0 R >>',`<< /Type /Pages /Kids [${pages.map((_,i)=>`${pageStart+2*i} 0 R`).join(' ')}] /Count ${total} >>`,
   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
  const mk=atob(LOGO.mask),bs=atob(LOGO.base);
  objs.push(`<< /Type /XObject /Subtype /Image /Width ${LOGO.w} /Height ${LOGO.h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${mk.length} >>\nstream\n${mk}\nendstream`);
  objs.push(`<< /Type /XObject /Subtype /Image /Width ${LOGO.w} /Height ${LOGO.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 5 0 R /Length ${bs.length} >>\nstream\n${bs}\nendstream`);
  objs.push('<< /Type /ExtGState /ca 0.06 /CA 0.06 >>');
- pages.forEach((p,i)=>{const c=p.join('\n');objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << /Lg 6 0 R >> /ExtGState << /GS1 7 0 R >> >> /Contents ${9+2*i} 0 R >>`);objs.push(`<< /Length ${c.length} >>\nstream\n${c}\nendstream`)});
+ photos.forEach((photo,i)=>{const data=atob(photo.data||'');objs.push(`<< /Type /XObject /Subtype /Image /Width ${Number(photo.width)||800} /Height ${Number(photo.height)||600} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${data.length} >>\nstream\n${data}\nendstream`)});
+ const xobjects=`/Lg 6 0 R `+photos.map((_,i)=>`/Im${i+1} ${8+i} 0 R`).join(' ');
+ pages.forEach((p,i)=>{const c=p.join('\n');objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ${xobjects} >> /ExtGState << /GS1 7 0 R >> >> /Contents ${pageStart+1+2*i} 0 R >>`);objs.push(`<< /Length ${c.length} >>\nstream\n${c}\nendstream`)});
  let out='%PDF-1.4\n%âãÏÓ\n';const offs=[];
  objs.forEach((o,i)=>{offs.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`});
  const xr=out.length;out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+offs.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('');

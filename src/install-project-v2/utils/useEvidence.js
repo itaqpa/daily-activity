@@ -111,6 +111,7 @@ export function useEvidence(projectId, actorName) {
     });
     return {
       projectId,
+      items,
       upload,
       remove,
       listOf: (kind, date, refId) => map[`${kind}|${date}|${refId}`] || EMPTY

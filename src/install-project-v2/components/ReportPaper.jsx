@@ -248,7 +248,7 @@ function Block({ x }) {
   return null;
 }
 
-export default function ReportPaper({ model }) {
+export default function ReportPaper({ model, photos = [] }) {
   if (!model) return null;
   return (
     <>
@@ -268,6 +268,15 @@ export default function ReportPaper({ model }) {
           </React.Fragment>
         ))}
       </div>
+      {photos.length > 0 && Array.from({ length: Math.ceil(photos.length / 6) }, (_, page) => (
+        <div key={`photo-page-${page}`} className="rp-paper rp-photo-page" style={{ '--wm': `url(${LOGO.png})` }}>
+          <div className="kop"><img src={LOGO.png} alt="Logo AQPA Indonesia" /><div><div className="small" style={{ color: '#0380ff', fontWeight: 700 }}>AQPA INDONESIA</div><h2>Lampiran Foto</h2><div className="note small">{model.title} · Halaman {page + 1}</div></div></div>
+          <div className="rp-photo-grid">
+            {photos.slice(page * 6, page * 6 + 6).map((photo, index) => <figure key={`${page}-${index}`}><img src={`data:image/jpeg;base64,${photo.data}`} alt={photo.caption || 'Foto evidence'} /><figcaption>{photo.caption || 'Foto evidence'}</figcaption></figure>)}
+          </div>
+        </div>
+      ))}
+      <style>{`.rp-photo-page{break-before:page;page-break-before:always;min-height:270mm}.rp-photo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,1fr);gap:12px;height:220mm}.rp-photo-grid figure{margin:0;border:1px solid #9aa7b2;padding:7px;display:flex;flex-direction:column;min-height:0}.rp-photo-grid img{width:100%;height:calc(100% - 28px);object-fit:contain;background:#f3f6f8}.rp-photo-grid figcaption{font-size:12px;color:#566572;padding-top:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media print{.rp-photo-page{border:0;border-radius:0;box-shadow:none}}`}</style>
     </>
   );
 }

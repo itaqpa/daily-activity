@@ -1747,6 +1747,7 @@ export default function ProjectDetailView({
           project={project}
           days={days}
           master={master}
+          evidence={evidence}
           initialDate={date}
         />
       )}
