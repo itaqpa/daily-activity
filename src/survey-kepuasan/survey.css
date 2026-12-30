@@ -1354,6 +1354,8 @@
 .sk-thx-body {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,.85fr);align-items:start;gap:22px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 25px 25px;scrollbar-gutter:stable}
 .sk-modal:has(.sk-thx) {display:grid;grid-template-columns:minmax(0,1fr);place-items:center;overflow:hidden;padding:20px 12px}
 .sk-thx-formshot {position:fixed;z-index:-1;top:0;left:-20000px;width:1180px;max-width:none;min-width:0;overflow:visible;border:0;border-radius:0;background:#fff;pointer-events:none}
+/* html2canvas mengukur garis teks dengan img 1x1; img{display:block} dari Tailwind membuat teks PNG turun. */
+body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-thx-formshot.exporting {width:1180px!important;max-width:none!important;overflow:visible!important;padding-bottom:48px!important;border:0!important;border-radius:0!important}
 .sk-thx-formshot.exporting .qf2 {width:1180px!important;max-width:none!important;min-height:0!important;grid-template-columns:270px minmax(0,1fr)!important}
 .sk-thx-formshot.exporting .qf2 aside {position:static!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}
