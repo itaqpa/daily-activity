@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiUrl } from '../api';
 import { ratings, LOW, periodLabel, itemName, toMap } from './scoring';
 import { PaperForm } from './paper';
+import { isContact, mailGhost, completeContact } from './contact';
 import './survey.css';
 
 export async function removeRequest(path) {
@@ -19,7 +20,10 @@ const blank=(q,items)=>q.type==='choice'&&q.mode==='multi'?[]:(q.type==='scale'|
 export function initialAnswers(questions,items){return Object.fromEntries(questions.filter(q=>q.type!=='section').map(q=>[q.id,blank(q,items)]))}
 const filled=v=>Array.isArray(v)?v.length>0&&v.every(x=>x!==''):v!==''&&v!=null;
 // Warna per nilai: 5 emas, 4 hijau, 3 orange, 2 kuning, 1 merah.
-const RATING_COLORS={5:'#d4af37',4:'#22c55e',3:'#f97316',2:'#eab308',1:'#ef4444'};
+const RATING_COLORS={5:'#b8860b',4:'#15803d',3:'#d2691e',2:'#eab308',1:'#b91c1c'};
+// Emas memakai gradasi logam supaya tidak terbaca sebagai kuning.
+const GOLD_STOPS=[['0','#ecc95f'],['.45','#c08a14'],['1','#8a5f0a']];
+const GOLD_FILL='linear-gradient(145deg,'+GOLD_STOPS.map(([o,c])=>c+' '+Number(o)*100+'%').join(',')+')';
 const tone=(q,v)=>{
   if(q.type==='nps')return RATING_COLORS[Math.max(1,Math.min(5,Math.ceil(Number(v)/2)))];
   const lvl=Math.max(1,Math.min(5,Math.round(Number(v)/q.max*5)));
@@ -32,16 +36,17 @@ function Dots({q,value,onChange,name,label,disabled=false}){
   if(disabled){
     const tt=q.tt,numericCount=vals.length-(tt?1:0),width=q.type==='nps'?800:numericCount*31+(tt?48:0),left=15,right=left+(numericCount-1)*31,step=numericCount>1?(right-left)/(numericCount-1):0,selected=num==null?-1:vals.slice(0,numericCount).findIndex(v=>Number(v)===num),active=num==null?'#2a7a70':tone(q,num),ttX=numericCount*31+8;
     return <div className="p qf2-static-dots" role="img" aria-label={label+': '+(value||'belum diisi')}><svg width={width} height="38" viewBox={'0 0 '+width+' 38'} preserveAspectRatio="xMinYMid meet" aria-hidden="true">
+      {active===RATING_COLORS[5]&&<defs><linearGradient id="qf-gold" x1="0" y1="0" x2="1" y2="1">{GOLD_STOPS.map(([o,c])=><stop key={o} offset={o} stopColor={c}/>)}</linearGradient></defs>}
       {numericCount>1&&<><line x1={left} y1="19" x2={right} y2="19" stroke="#d7e2de" strokeWidth="3"/>{selected>0&&<line x1={left} y1="19" x2={left+selected*step} y2="19" stroke={active} strokeWidth="3"/>}</>}
       {vals.slice(0,numericCount).map((v,i)=>{const x=left+i*step,on=i===selected,fill=selected>=0&&i<=selected;return <g key={v}>
         {on&&<circle cx={x} cy="19" r="14" fill="#fff" stroke={active} strokeWidth="1.5"/>}
-        <circle cx={x} cy="19" r="11.5" fill={fill?active:'#fff'} stroke={fill?active:'#b9c9c4'} strokeWidth="1.5"/>
+        <circle cx={x} cy="19" r="11.5" fill={fill?(active===RATING_COLORS[5]?'url(#qf-gold)':active):'#fff'} stroke={fill?active:'#b9c9c4'} strokeWidth="1.5"/>
         <text x={x} y="19" textAnchor="middle" dominantBaseline="central" fill={fill?'#fff':'#5d706c'} fontFamily="Plus Jakarta Sans, Arial, sans-serif" fontSize="12" fontWeight="600">{v}</text>
       </g>})}
       {tt&&<g><rect x={ttX} y="7" width="28" height="24" rx="12" fill={value==='TT'?'#73857f':'#fff'} stroke="#b9c9c4" strokeWidth="1.5"/><text x={ttX+14} y="19" textAnchor="middle" dominantBaseline="central" fill={value==='TT'?'#fff':'#5d706c'} fontFamily="Plus Jakarta Sans, Arial, sans-serif" fontSize="11" fontWeight="600">TT</text></g>}
     </svg></div>;
   }
-  return <div className="p" role="radiogroup" aria-label={label} style={{'--c':num!=null?tone(q,num):'#2a7a70'}}>{vals.map((v,i)=>{
+  return <div className="p" role="radiogroup" aria-label={label} style={{'--c':num!=null?tone(q,num):'#2a7a70',...(num!=null&&tone(q,num)===RATING_COLORS[5]&&{'--cf':GOLD_FILL})}}>{vals.map((v,i)=>{
     const on=value===v,fill=num!=null&&v!=='TT'&&Number(v)<=num;
     const title=i===0?q.minLabel:v===String(q.max)||(q.type==='nps'&&v==='10')?q.maxLabel:undefined;
     return <label key={v} title={title||undefined} className={(v==='TT'?'tt':'')+(fill?' f':'')+(on?' s':'')}><input type="radio" name={name} checked={on} disabled={disabled} onChange={()=>onChange?.(v)}/><b>{v}</b></label>})}</div>;
@@ -50,6 +55,12 @@ function Chips({options,value,onChange,multi,max,name,tt,disabled=false}){
   const list=[...options,...(tt?['TT']:[])];
   return <div className="chips">{list.map(o=>{const on=multi?value.includes(o):value===o;
     return <label key={o}><input type={multi?'checkbox':'radio'} name={name} checked={on} disabled={disabled||(multi&&!on&&value.length>=max)} onChange={e=>onChange?.(multi?(e.target.checked?[...value,o]:value.filter(x=>x!==o)):o)}/><span>{o==='TT'?'TT · Tidak tahu':o}</span></label>})}</div>;
+}
+// Bayangan @gmail.com muncul saat mengetik email; ditimpa bila domain lain diketik, dipakai bila dibiarkan.
+function ContactInput({q,value,onChange,compact}){
+  const ghost=mailGhost(value);
+  return <div className="qf2-contact"><input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={value} onChange={e=>onChange?.(e.target.value)} onBlur={()=>{const v=completeContact(value);if(v!==value)onChange?.(v)}}/>
+    {ghost&&<span className="gh" aria-hidden="true"><i>{value}</i>{ghost}</span>}</div>;
 }
 function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
   const set=(i,v)=>onChange?.(value.map((x,j)=>j===i?v:x));
@@ -73,16 +84,17 @@ function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
     if(q.mode==='dropdown')ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<select aria-label={q.title} value={value} onChange={e=>onChange?.(e.target.value)}><option value="">{compact?q.title:'Pilih…'}</option>{q.options.map(o=><option key={o}>{o}</option>)}</select>;
     else ctl=<Chips options={q.options} multi={q.mode==='multi'} max={q.max} value={value} onChange={onChange} name={q.id} disabled={readOnly}/>;
   }else if(q.type==='long')ctl=readOnly?<div className="qf2-static-input qf2-static-long">{value||'—'}</div>:<textarea aria-label={q.title} maxLength={2000} value={value} onChange={e=>onChange?.(e.target.value)}/>;
+  else if(!readOnly&&isContact(q))ctl=<ContactInput q={q} value={value} onChange={onChange} compact={compact}/>;
   else ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} value={value} onChange={e=>onChange?.(e.target.value)}/>;
   return <fieldset data-k={q.id} className={cls}>{label}{q.type==='choice'&&q.mode==='multi'&&!solo&&<small className="hint">Pilih maksimal {q.max}</small>}{ctl}</fieldset>;
 }
 // Cincin luar mengikuti warna nilai kepuasan: 5 emas, 4 hijau, 3 orange, 2 kuning, 1 merah.
 const RING_METALS={
-  5:['#fff6da','#d4af37','#f7e7a8','#b8860b'],
-  4:['#e8fbef','#22c55e','#bbf7d0','#15803d'],
-  3:['#fff0e2','#f97316','#fed7aa','#c2410c'],
+  5:['#fff1c2','#c08a14','#f0d27a','#8a5f0a'],
+  4:['#5fbf82','#15803d','#3fa766','#0b5226'],
+  3:['#fbe6d6','#d2691e','#efbf98','#994a12'],
   2:['#fef9e0','#eab308','#fef08a','#a16207'],
-  1:['#fde8e8','#ef4444','#fecaca','#b91c1c'],
+  1:['#f8dada','#b91c1c','#e9a3a3','#7f1d1d'],
   0:['#eef3f1','#8fa9a3','#dfe8e5','#76928b'],
 };
 function metalFor(score){return score==null?0:Math.max(1,Math.min(5,Math.round(score)));}
@@ -121,7 +133,7 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
       return;
     }
     fail('');if(preview)return;
-    working(true);try{await onSubmit({v:2,a})}catch(err){fail(err.message)}finally{working(false)}
+    working(true);try{const ready=customerView?{...a,...Object.fromEntries(real.filter(isContact).map(q=>[q.id,completeContact(a[q.id])]))}:a;await onSubmit({v:2,a:ready})}catch(err){fail(err.message)}finally{working(false)}
   }
   if (!customerView) {
     const paper = <PaperForm form={form} values={a} change={readOnly ? undefined : change}/>;

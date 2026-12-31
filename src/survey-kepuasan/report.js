@@ -2,37 +2,42 @@ import { toMap, csi, npsValue, ratings, isRated, LOW, itemName } from './scoring
 const avg=values=>{values=values.filter(x=>x!=null);return values.length?values.reduce((sum,x)=>sum+x,0)/values.length:null};
 const f1=(v,d=1)=>v==null?'–':v.toLocaleString('id-ID',{minimumFractionDigits:d,maximumFractionDigits:d});
 const meanCsi=rows=>avg(rows.map(csi));
-const nps=rows=>{const v=rows.map(npsValue).filter(x=>x!==null);return v.length?Math.round(100*(v.filter(x=>x>8).length-v.filter(x=>x<7).length)/v.length):null};
-const signed=n=>n==null?'–':(n>0?'+':'')+n;
-export const NOTE='CSI = rata-rata nilai pertanyaan CSI ÷ nilai maksimum × 100%. NPS = persentase yang memberi skor rekomendasi 9–10 dikurangi persentase yang memberi skor 0–6. Jawaban TT tidak dihitung.';
+// Rekomendasi = rata-rata skor 0–10 dari customer, bukan indeks NPS.
+const rec10=rows=>{const v=rows.map(npsValue).filter(x=>x!==null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
+// Rincian rekomendasi per skor 10 sampai 1. Skor 0 hanya muncul bila ada yang memilihnya.
+export const recScores=recs=>[10,9,8,7,6,5,4,3,2,1,0].map(s=>({s,cat:s>=9?'Promotor':s>=7?'Pasif':'Detraktor',list:recs.filter(x=>Math.round(x.rec)===s)})).filter(x=>x.s>0||x.list.length);
+const per10=n=>n==null?'–':f1(n)+'/10';
+export const NOTE='CSI = rata-rata nilai pertanyaan CSI ÷ nilai maksimum × 100%. Rekomendasi = rata-rata skor 0–10 dari semua jawaban. Jawaban TT tidak dihitung.';
 const bucket=()=>new Map();
 const add=(m,k,v)=>{if(v==null)return;const g=m.get(k)||[];g.push(v);m.set(k,g)};
 const rows=m=>[...m].map(([name,v])=>({name,v:avg(v),n:v.length}));
 // Analisis laporan: nilai produk/aspek dinormalkan ke skala 5.
 export function analyze(forms,previous=[]){
-  const done=forms.filter(f=>f.answers),prod=bucket(),asp=bucket(),tot=[],pv=[],av=[],fak=new Map(),tl=[],det=[],who={prod:new Map,asp:new Map,fak:new Map};
+  const done=forms.filter(f=>f.answers),prod=bucket(),asp=bucket(),tot=[],pv=[],av=[],fak=new Map(),tl=[],det=[],who={prod:new Map,asp:new Map,fak:new Map,tot:new Map};
   const mark=(k,name,item)=>{const m=who[k];if(!m.has(name))m.set(name,[]);m.get(name).push(item)};
   for(const f of done){
     const map=toMap(f.answers),qs=(f.questions||[]).filter(q=>q.type!=='section'),low=[],words=[];
+    // Identitas pengisi untuk modal rincian.
+    const person={customer:f.customer,sales:f.sales,period:f.period,by:map.name||'',role:map.role||'',contact:map.contact||'',at:f.submitted_at};
     for(const q of qs){
       const v=map[q.id];
       if(isRated(q)){
         ratings(q,v,f.items).forEach((r,i)=>{
           if(r.raw==='TT'||r.score==null)return;
           const val=r.score*5;
-          if(q.perItem&&q.csi){pv.push(val);add(prod,itemName(f.items[i])??q.title,val);mark('prod',itemName(f.items[i])??q.title,{customer:f.customer,sales:f.sales,ans:String(r.raw)})}else if(q.csi){av.push(val);add(asp,q.title,val);mark('asp',q.title,{customer:f.customer,sales:f.sales,ans:String(r.raw)})}else tot.push(val);
+          if(q.perItem&&q.csi){pv.push(val);add(prod,itemName(f.items[i])??q.title,val);mark('prod',itemName(f.items[i])??q.title,{...person,ans:String(r.raw)})}else if(q.csi){av.push(val);add(asp,q.title,val);mark('asp',q.title,{...person,ans:String(r.raw)})}else{tot.push(val);mark('tot',Math.max(1,Math.round(val)),{...person,ans:String(r.raw)})}
           if(r.score<=LOW)low.push((q.perItem?itemName(f.items[i])??q.title:q.title)+' ('+r.raw+')');
         });
-      }else if(q.type==='choice'&&q.mode==='multi')for(const o of Array.isArray(v)?v:[]){fak.set(o,(fak.get(o)||0)+1);mark('fak',o,{customer:f.customer,sales:f.sales,ans:'Memilih faktor ini'})}
+      }else if(q.type==='choice'&&q.mode==='multi')for(const o of Array.isArray(v)?v:[]){fak.set(o,(fak.get(o)||0)+1);mark('fak',o,{...person,ans:'Memilih faktor ini'})}
       else if(q.type==='long'&&v)words.push(v);
     }
     const rec=npsValue(f),comment=words.join(' | ');
     if(low.length||(rec!=null&&rec<7))tl.push({customer:f.customer,sales:f.sales,low:low.join(', '),rec,comment,csi:csi(f)});
-    det.push({customer:f.customer,sales:f.sales,csi:csi(f),total:avg(qs.filter(q=>isRated(q)&&!q.csi&&!q.perItem).flatMap(q=>ratings(q,map[q.id],f.items).map(r=>r.score==null?null:r.score*5))),rec,comment});
+    det.push({...person,csi:csi(f),total:avg(qs.filter(q=>isRated(q)&&!q.csi&&!q.perItem).flatMap(q=>ratings(q,map[q.id],f.items).map(r=>r.score==null?null:r.score*5))),rec,comment});
   }
   tl.sort((a,b)=>(a.csi??0)-(b.csi??0));
-  const r={n:done.length,sent:forms.length,cust:new Set(done.map(f=>f.customer)).size,csi:meanCsi(done),prev:previous.some(f=>f.answers)?meanCsi(previous.filter(f=>f.answers)):null,nps:nps(done),tot:avg(tot),pv,av,prod:rows(prod),asp:rows(asp),fak:[...fak].map(([name,n])=>({name,n})).sort((a,b)=>b.n-a.n),tl,det};
-  r.sl=[...new Set(forms.map(f=>f.sales))].sort((a,b)=>String(a).localeCompare(b,'id')).map(name=>{const g=done.filter(f=>f.sales===name);return{name,sent:forms.filter(f=>f.sales===name).length,cust:new Set(g.map(f=>f.customer)).size,csi:meanCsi(g),nps:nps(g)}});
+  const r={n:done.length,sent:forms.length,cust:new Set(done.map(f=>f.customer)).size,csi:meanCsi(done),prev:previous.some(f=>f.answers)?meanCsi(previous.filter(f=>f.answers)):null,rec10:rec10(done),tot:avg(tot),pv,av,prod:rows(prod),asp:rows(asp),fak:[...fak].map(([name,n])=>({name,n})).sort((a,b)=>b.n-a.n),tl,det};
+  r.sl=[...new Set(forms.map(f=>f.sales))].sort((a,b)=>String(a).localeCompare(b,'id')).map(name=>{const g=done.filter(f=>f.sales===name);return{name,sent:forms.filter(f=>f.sales===name).length,cust:new Set(g.map(f=>f.customer)).size,csi:meanCsi(g),rec10:rec10(g)}});
   const by=[...r.asp].sort((a,b)=>b.v-a.v),T=[];
   if(r.n){
     T.push(r.csi==null?'CSI belum bisa dihitung karena belum ada nilai.':'CSI '+f1(r.csi)+'%, '+(r.csi>=80?'sudah mencapai':'masih di bawah')+' target 80%.'+(r.prev!=null?' Triwulan sebelumnya '+f1(r.prev)+'%.':''));
@@ -44,17 +49,17 @@ export function analyze(forms,previous=[]){
   r.who=who;
   r.sd=Object.fromEntries([...new Set(forms.map(f=>f.sales))].map(name=>[name,forms.filter(f=>f.sales===name).map(f=>({customer:f.customer,status:f.answers?'Sudah menjawab':'Belum menjawab',csi:f.answers?csi(f):null,rec:f.answers?npsValue(f):null}))]));
   r.txt=T;
-  r.kpi=[['CSI (target 80%)',r.csi==null?'–':f1(r.csi)+'%'],['NPS',signed(r.nps)],['Kepuasan total (skala 5)',f1(r.tot)],['Customer menjawab',r.sent?r.cust+' dari '+r.sent:''+r.cust]];
+  r.kpi=[['CSI (target 80%)',r.csi==null?'–':f1(r.csi)+'%'],['Rekomendasi (skala 10)',per10(r.rec10)],['Kepuasan total (skala 5)',f1(r.tot)],['Customer menjawab',r.sent?r.cust+' dari '+r.sent:''+r.cust]];
   return r;
 }
 export function report(forms,previous=[]){
   const r=analyze(forms,previous),pct=v=>v==null?'–':f1(v)+'%';
   return {
-    'Ringkasan':[['Indikator','Nilai'],['Form dibuat',r.sent],['Jawaban',r.n],['Pelanggan merespons',r.cust],['CSI (%)',v(r.csi)],['Target CSI (%)',80],['CSI triwulan sebelumnya (%)',v(r.prev)],['Kepuasan total (skala 5)',v(r.tot)],['NPS',v(r.nps)]],
+    'Ringkasan':[['Indikator','Nilai'],['Form dibuat',r.sent],['Jawaban',r.n],['Pelanggan merespons',r.cust],['CSI (%)',v(r.csi)],['Target CSI (%)',80],['CSI triwulan sebelumnya (%)',v(r.prev)],['Kepuasan total (skala 5)',v(r.tot)],['Rekomendasi (skala 10)',v(r.rec10)]],
     'Kesimpulan':[['Catatan'],...r.txt.map(t=>[t])],
     'Kepuasan per produk (skala 5)':[['Produk','Rata-rata','Jumlah nilai'],...r.prod.map(x=>[x.name,f1(x.v),x.n])],
     'Kepuasan per aspek (skala 5)':[['Aspek','Rata-rata','Jumlah nilai'],...r.asp.map(x=>[x.name,f1(x.v),x.n])],
-    'Hasil per sales':[['Sales','Dikirim','Menjawab','CSI','NPS'],...r.sl.map(x=>[x.name,x.sent,x.cust,pct(x.csi),signed(x.nps)])],
+    'Hasil per sales':[['Sales','Dikirim','Menjawab','CSI','Rekomendasi'],...r.sl.map(x=>[x.name,x.sent,x.cust,pct(x.csi),per10(x.rec10)])],
     'Faktor terpenting saat memilih pemasok':[['Faktor','Jumlah pemilih'],...r.fak.map(x=>[x.name,x.n])],
     'Perlu ditindaklanjuti':[['Customer','Sales','Nilai rendah','Rekomendasi','Komentar'],...r.tl.map(x=>[x.customer,x.sales,x.low||'–',x.rec??'–',x.comment||'–'])],
     'Daftar jawaban':[['Customer','Sales','CSI','Total','Rekomendasi','Komentar'],...r.det.map(x=>[x.customer,x.sales,pct(x.csi),f1(x.total),x.rec??'–',x.comment||'–'])]
@@ -147,18 +152,17 @@ export function laporanSections(rep, base){
   const pAvg=avgOf(rep.prod), aAvg=avgOf(rep.asp), aHi=rep.asp.filter(x=>x.v>=4).length;
   const dN=rep.dist.reduce((a,b)=>a+b,0);
   const recs=rep.det.filter(x=>x.rec!=null), rN=recs.length;
-  const groups=[['Promotor (9–10)',x=>x>8],['Pasif (7–8)',x=>x>=7&&x<=8],['Detraktor (0–6)',x=>x<7]].map(([l,f])=>[l,recs.filter(r=>f(r.rec)).length]);
   const resume=[];
   if(rep.csi!=null)resume.push(['Kepuasan '+(rep.csi>=80?'sangat tinggi':rep.csi>=60?'cukup tinggi':'rendah'),'CSI '+f1(rep.csi)+'% ('+(rep.csi>=80?'mencapai':'di bawah')+' target 80%).']);
-  if(rep.nps!=null)resume.push(['Loyalitas '+(rep.nps>=50?'sangat kuat':rep.nps>=0?'positif':'perlu perhatian'),'NPS '+rep.kpi[1][1]+'.']);
+  if(rep.rec10!=null)resume.push(['Loyalitas '+(rep.rec10>=9?'sangat kuat':rep.rec10>=7?'positif':'perlu perhatian'),'Rata-rata rekomendasi '+rep.kpi[1][1]+'.']);
   if(rep.tot!=null)resume.push(['Penilaian umum '+(rep.tot>=4?'positif':rep.tot>=3?'cukup':'rendah'),'Rata-rata '+f1(rep.tot)+' dari 5. '+aHi+' dari '+rep.asp.length+' aspek mendapat skor ≥ 4.']);
   return {
-    'Ringkasan':[['Indikator','Nilai'],['Keseluruhan (CSI)',rep.kpi[0][1]],['Nilai Product',pAvg==null?'–':f1(pAvg)],['Nilai Layanan',aAvg==null?'–':f1(aAvg)],['Nilai Kepuasan',rep.kpi[2][1]],['Nilai Rekomendasi (NPS)',rep.kpi[1][1]],['Target CSI','80%'],['Jawaban',rep.n],['Customer menjawab',rep.cust]],
-    'Report Product':[['Produk','Rata-rata','Jumlah nilai','Kategori'],...[...rep.prod].sort((a,b)=>b.v-a.v).map(x=>[x.name,f1(x.v),x.n,tierOf(x.v)])],
-    'Report Layanan':[['Aspek (urutan form)','Rata-rata','Jumlah nilai','Kategori'],...rep.asp.map(x=>[x.name,f1(x.v),x.n,tierOf(x.v)])],
-    'Report Kepuasan':[['Skor','Kategori','Jumlah','Persentase'],...[5,4,3,2,1].map(s=>[s,tierOf(s),rep.dist[s-1],pct(rep.dist[s-1]/(dN||1)*100)])],
-    'Report Rekomendasi':[['Kategori NPS','Jumlah','Persentase'],...groups.map(([l,n])=>[l,n,pct(n/(rN||1)*100)])],
-    'Faktor pemilih pemasok':[['Faktor','Jumlah','Persentase'],...rep.fak.map(x=>[x.name,x.n,pct(x.n/(rN||1)*100)])],
+    'Ringkasan':[['Indikator','Nilai'],['Keseluruhan (CSI)',rep.kpi[0][1]],['Nilai Product',pAvg==null?'–':f1(pAvg)],['Nilai Layanan',aAvg==null?'–':f1(aAvg)],['Nilai Kepuasan',rep.kpi[2][1]],['Nilai Rekomendasi (skala 10)',rep.kpi[1][1]],['Target CSI','80%'],['Jawaban',rep.n],['Customer menjawab',rep.cust]],
+    'Kepuasan Terhadap Product':[['Produk','Rata-rata','Jumlah nilai','Kategori'],...[...rep.prod].sort((a,b)=>b.v-a.v).map(x=>[x.name,f1(x.v),x.n,tierOf(x.v)])],
+    'Kepuasan Terhadap Layanan':[['Aspek (urutan form)','Rata-rata','Jumlah nilai','Kategori'],...rep.asp.map(x=>[x.name,f1(x.v),x.n,tierOf(x.v)])],
+    'Kepuasan Terhadap Aqpa':[['Skor','Kategori','Jumlah','Persentase'],...[5,4,3,2,1].map(s=>[s,tierOf(s),rep.dist[s-1],pct(rep.dist[s-1]/(dN||1)*100)])],
+    'Rekomendasi Aqpa':[['Skor','Kategori','Jumlah','Persentase'],...recScores(recs).map(x=>[x.s,x.cat,x.list.length,pct(x.list.length/(rN||1)*100)])],
+    'Pemilihan Pemasok':[['Faktor','Jumlah','Persentase'],...rep.fak.map(x=>[x.name,x.n,pct(x.n/(rN||1)*100)])],
     'Resume hasil survey':[['Ringkasan','Keterangan'],...resume],
     'Hasil per sales':base['Hasil per sales'],
     'Perlu ditindaklanjuti':base['Perlu ditindaklanjuti'],
