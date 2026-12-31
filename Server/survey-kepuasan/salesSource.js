@@ -18,13 +18,7 @@ async function fetchPage(base, key, params) {
 
 const CONCURRENCY = 4;
 
-function clean(body) {
-  return (body.data || []).map(row => {
-    const out = Object.fromEntries(FIELDS.map(f => [f, row[f] ?? null]));
-    for (const f of ['tgl_so', 'tgl_estimasi', 'tgl_pengiriman', 'tgl_invoice']) out[f] = day(out[f]);
-    return out;
-  });
-}
+function clean(body) { return (body.data || []).map(cleanSalesRow); }
 
 async function pull() {
   const base = process.env.AKURASI_API_URL, key = process.env.AKURASI_API_KEY;
@@ -52,6 +46,38 @@ let running = null;
 
 const SHIPMENT = "COALESCE(o.no_pengiriman, o.tgl_pengiriman::text)";
 const SHIPPED = 'o.tgl_pengiriman IS NOT NULL AND o.tgl_pengiriman<=CURRENT_DATE';
+
+// Bersihkan satu baris SO dari Akurasi/NATS: ambil field yang dibutuhkan + normalkan tanggal.
+export function cleanSalesRow(row) {
+  const out = Object.fromEntries(FIELDS.map(f => [f, row[f] ?? null]));
+  for (const f of ['tgl_so', 'tgl_estimasi', 'tgl_pengiriman', 'tgl_invoice']) out[f] = day(out[f]);
+  return out;
+}
+
+// UPSERT per SO: hanya SO yang disebut yang dihapus+ditulis ulang. Dipakai NATS event-by-event.
+export async function upsertSalesRows(pool, noSos, rows) {
+  const unique = [...new Set(noSos.filter(Boolean))];
+  if (!unique.length) return 0;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM kepuasan_sales_orders WHERE no_so = ANY($1::text[])', [unique]);
+    for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
+      const chunk = rows.slice(i, i + INSERT_CHUNK);
+      const values = chunk.map((_, r) => '(' + FIELDS.map((_, c) => '$' + (r * FIELDS.length + c + 1)).join(',') + ')').join(',');
+      await client.query('INSERT INTO kepuasan_sales_orders(' + FIELDS.join(',') + ') VALUES ' + values, chunk.flatMap(row => FIELDS.map(f => row[f])));
+    }
+    await client.query("INSERT INTO kepuasan_sales_sync(id,synced_at,row_count,error,error_at) VALUES (1,now(),(SELECT count(*)::int FROM kepuasan_sales_orders),NULL,NULL) ON CONFLICT(id) DO UPDATE SET synced_at=now(),row_count=excluded.row_count,error=NULL,error_at=NULL");
+    await client.query('COMMIT');
+    invalidateSales();
+    return unique.length;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
 
 export function syncSales(pool) {
   running ??= (async () => {
@@ -138,9 +164,10 @@ export async function closePeriod(pool, period, userId, range) {
 
 // Tutup otomatis triwulan yang sudah lewat, berdasarkan tanggal DO (tgl_pengiriman) tiap pengiriman.
 export async function autoCutoff(pool) {
-  const now = new Date(), startYear = Number((process.env.SURVEY_SO_FROM || DEFAULT_FROM).slice(0, 4)) || 2026;
+  // Tanggal WIB, supaya triwulan tertutup tepat setelah tengah malam (bukan jam 07:00 karena UTC).
+  const now = new Date(Date.now() + 7 * 36e5), startYear = Number((process.env.SURVEY_SO_FROM || DEFAULT_FROM).slice(0, 4)) || 2026;
   const today = iso(now);
-  for (let y = startYear; y <= now.getFullYear(); y += 1) {
+  for (let y = startYear; y <= now.getUTCFullYear(); y += 1) {
     for (let q = 1; q <= 4; q += 1) {
       const from = y + '-' + String((q - 1) * 3 + 1).padStart(2, '0') + '-01';
       const to = iso(new Date(Date.UTC(y, q * 3, 0)));

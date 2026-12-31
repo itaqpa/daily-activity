@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiUrl } from '../api';
-import { ratings, LOW, periodLabel, itemName, toMap } from './scoring';
+import { na, ratings, LOW, periodLabel, itemName, toMap } from './scoring';
 import { PaperForm } from './paper';
 import { isContact, mailGhost, completeContact } from './contact';
 import './survey.css';
@@ -34,8 +34,8 @@ function Dots({q,value,onChange,name,label,disabled=false}){
   if(q.tt)vals.push('TT');
   const num=value!==''&&value!=='TT'?Number(value):null;
   if(disabled){
-    const tt=q.tt,numericCount=vals.length-(tt?1:0),width=q.type==='nps'?800:numericCount*31+(tt?48:0),left=15,right=left+(numericCount-1)*31,step=numericCount>1?(right-left)/(numericCount-1):0,selected=num==null?-1:vals.slice(0,numericCount).findIndex(v=>Number(v)===num),active=num==null?'#2a7a70':tone(q,num),ttX=numericCount*31+8;
-    return <div className="p qf2-static-dots" role="img" aria-label={label+': '+(value||'belum diisi')}><svg width={width} height="38" viewBox={'0 0 '+width+' 38'} preserveAspectRatio="xMinYMid meet" aria-hidden="true">
+    const tt=q.tt,numericCount=vals.length-(tt?1:0),width=q.type==='nps'?800:numericCount*31+(tt?54:0),left=15,right=left+(numericCount-1)*31,step=numericCount>1?(right-left)/(numericCount-1):0,selected=num==null?-1:vals.slice(0,numericCount).findIndex(v=>Number(v)===num),active=num==null?'#2a7a70':tone(q,num),ttX=numericCount*31+8;
+    return <div className="p qf2-static-dots" role="img" aria-label={label+': '+(na(value)||'belum diisi')}><svg width={width} height="38" viewBox={'0 0 '+width+' 38'} preserveAspectRatio="xMinYMid meet" aria-hidden="true">
       {active===RATING_COLORS[5]&&<defs><linearGradient id="qf-gold" x1="0" y1="0" x2="1" y2="1">{GOLD_STOPS.map(([o,c])=><stop key={o} offset={o} stopColor={c}/>)}</linearGradient></defs>}
       {numericCount>1&&<><line x1={left} y1="19" x2={right} y2="19" stroke="#d7e2de" strokeWidth="3"/>{selected>0&&<line x1={left} y1="19" x2={left+selected*step} y2="19" stroke={active} strokeWidth="3"/>}</>}
       {vals.slice(0,numericCount).map((v,i)=>{const x=left+i*step,on=i===selected,fill=selected>=0&&i<=selected;return <g key={v}>
@@ -43,18 +43,18 @@ function Dots({q,value,onChange,name,label,disabled=false}){
         <circle cx={x} cy="19" r="11.5" fill={fill?(active===RATING_COLORS[5]?'url(#qf-gold)':active):'#fff'} stroke={fill?active:'#b9c9c4'} strokeWidth="1.5"/>
         <text x={x} y="19" textAnchor="middle" dominantBaseline="central" fill={fill?'#fff':'#5d706c'} fontFamily="Plus Jakarta Sans, Arial, sans-serif" fontSize="12" fontWeight="600">{v}</text>
       </g>})}
-      {tt&&<g><rect x={ttX} y="7" width="28" height="24" rx="12" fill={value==='TT'?'#73857f':'#fff'} stroke="#b9c9c4" strokeWidth="1.5"/><text x={ttX+14} y="19" textAnchor="middle" dominantBaseline="central" fill={value==='TT'?'#fff':'#5d706c'} fontFamily="Plus Jakarta Sans, Arial, sans-serif" fontSize="11" fontWeight="600">TT</text></g>}
+      {tt&&<g><rect x={ttX} y="7" width="36" height="24" rx="12" fill={value==='TT'?'#73857f':'#fff'} stroke="#b9c9c4" strokeWidth="1.5"/><text x={ttX+18} y="19" textAnchor="middle" dominantBaseline="central" fill={value==='TT'?'#fff':'#5d706c'} fontFamily="Plus Jakarta Sans, Arial, sans-serif" fontSize="11" fontWeight="600">N/A</text></g>}
     </svg></div>;
   }
   return <div className="p" role="radiogroup" aria-label={label} style={{'--c':num!=null?tone(q,num):'#2a7a70',...(num!=null&&tone(q,num)===RATING_COLORS[5]&&{'--cf':GOLD_FILL})}}>{vals.map((v,i)=>{
     const on=value===v,fill=num!=null&&v!=='TT'&&Number(v)<=num;
     const title=i===0?q.minLabel:v===String(q.max)||(q.type==='nps'&&v==='10')?q.maxLabel:undefined;
-    return <label key={v} title={title||undefined} className={(v==='TT'?'tt':'')+(fill?' f':'')+(on?' s':'')}><input type="radio" name={name} checked={on} disabled={disabled} onChange={()=>onChange?.(v)}/><b>{v}</b></label>})}</div>;
+    return <label key={v} title={title||undefined} className={(v==='TT'?'tt':'')+(fill?' f':'')+(on?' s':'')}><input type="radio" name={name} checked={on} disabled={disabled} onChange={()=>onChange?.(v)}/><b>{na(v)}</b></label>})}</div>;
 }
 function Chips({options,value,onChange,multi,max,name,tt,disabled=false}){
   const list=[...options,...(tt?['TT']:[])];
   return <div className="chips">{list.map(o=>{const on=multi?value.includes(o):value===o;
-    return <label key={o}><input type={multi?'checkbox':'radio'} name={name} checked={on} disabled={disabled||(multi&&!on&&value.length>=max)} onChange={e=>onChange?.(multi?(e.target.checked?[...value,o]:value.filter(x=>x!==o)):o)}/><span>{o==='TT'?'TT · Tidak tahu':o}</span></label>})}</div>;
+    return <label key={o}><input type={multi?'checkbox':'radio'} name={name} checked={on} disabled={disabled||(multi&&!on&&value.length>=max)} onChange={e=>onChange?.(multi?(e.target.checked?[...value,o]:value.filter(x=>x!==o)):o)}/><span>{o==='TT'?'N/A · Tidak tahu':o}</span></label>})}</div>;
 }
 // Bayangan @gmail.com muncul saat mengetik email; ditimpa bila domain lain diketik, dipakai bila dibiarkan.
 function ContactInput({q,value,onChange,compact}){
@@ -147,7 +147,7 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
     <aside><h1>Survei Kepuasan Pelanggan</h1><Gasket done={done} total={units.length} score={ringScore}/>
       <dl><div><dt>Untuk</dt><dd>{form.customer}</dd></div>{form.sales&&<div><dt>Dari</dt><dd>{form.sales}, AQPA Indonesia</dd></div>}<div><dt>Periode</dt><dd>{periodLabel(form.period)}</dd></div></dl>
       <p className="in">Masukan Anda kami pakai untuk memperbaiki mutu produk dan layanan.</p>
-      <p className="lg">Pilih nilai pada jalur titik. TT berarti tidak tahu atau belum pernah mengalami.</p></aside>
+      <p className="lg">Pilih nilai pada jalur titik. N/A berarti tidak tahu atau belum pernah mengalami.</p></aside>
     <form onSubmit={submit} noValidate>
       <div className="two">{groups.map((g,i)=>{
         const box=!!g.head?.box,compact=g.list.length>1&&g.list.every(q=>q.type==='text'||(q.type==='choice'&&q.mode==='dropdown')),solo=g.list.length===1&&['choice','long'].includes(g.list[0].type)&&!!g.head;

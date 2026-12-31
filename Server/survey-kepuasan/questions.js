@@ -10,7 +10,7 @@ const PERAN = ['Pengguna: maintenance, produksi, atau engineering','Pembelian: p
 export function legacyQuestions(aspects = []) {
   const five = { type:'scale', min:1, max:5, minLabel:'Sangat tidak puas', maxLabel:'Sangat puas', required:true };
   return [
-    { id:'s1', type:'section', title:'Produk yang Anda order', help:'Kinerja dan umur pakai saat beroperasi. TT bila belum dipasang.' },
+    { id:'s1', type:'section', title:'Produk yang Anda order', help:'Kinerja dan umur pakai saat beroperasi. N/A bila belum dipasang.' },
     { id:'items', ...five, title:'Kepuasan terhadap produk', perItem:true, tt:true, csi:true },
     { id:'s2', type:'section', title:'Mutu dan layanan', help:'Pengalaman Anda bersama AQPA Indonesia.' },
     ...aspects.map((title, i) => ({ id:'a' + (i + 1), ...five, title, tt:true, csi:true })),
@@ -126,4 +126,6 @@ export function validateAnswers(questions, items, answers) {
   return { v:2, a };
 }
 
-export const withQuestions = f => (f && !f.questions ? { ...f, questions:legacyQuestions(f.aspects) } : f);
+// Teks pertanyaan lama yang masih menyebut "TT" ditampilkan sebagai "N/A" (nilai jawabannya tetap 'TT').
+const naText = s => (typeof s === 'string' ? s.replace(/\bTT\b/g, 'N/A') : s);
+export const withQuestions = f => (f ? { ...f, questions:(f.questions || legacyQuestions(f.aspects)).map(q => ({ ...q, title:naText(q.title), ...(q.help != null && { help:naText(q.help) }) })) } : f);

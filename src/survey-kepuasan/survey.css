@@ -306,8 +306,8 @@
 .qf2 .p label.f::before {background:var(--c)}
 .qf2 .p label.s b {box-shadow:0 0 0 2px #fff,0 0 0 3px var(--c)}
 .qf2 .p label:hover b {border-color:var(--t)}
-.qf2 .p .tt {width:36px;margin-left:4px;flex:none}
-.qf2 .p .tt b {width:28px;border-radius:12px}
+.qf2 .p .tt {width:42px;margin-left:4px;flex:none}
+.qf2 .p .tt b {width:36px;border-radius:12px;font-size:11px}
 .qf2 .p .tt.s b {background:#73857f;border-color:#73857f;color:#fff;transform:none}
 .qf2 .p input:focus-visible+b {outline:2.5px solid var(--g);outline-offset:2px}
 .qf2 .ends {display:flex;justify-content:space-between;font-size:13px;color:var(--u)}
@@ -1678,11 +1678,19 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-linkgen-locked {display:flex;align-items:flex-start;gap:8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:9px;color:var(--muted);font-size:12px;line-height:1.45}
 .sk-linkgen-locked svg {flex:none;margin-top:2px}
 .sk-linkgen-empty {margin:0;padding:12px;border:1px dashed var(--line);border-radius:9px;color:var(--muted);font-size:11px;line-height:1.4}
-.sk-linkgen-menu-head>div,.sk-linkgen-create>div:first-child {display:grid;gap:3px}
-.sk-linkgen-menu-head>div>small,.sk-linkgen-create>div:first-child>small {font-size:9px;color:var(--muted);font-weight:450}
+.sk-linkgen-menu-head>div,.sk-linkgen-create>div:not(.sk-linkgen-create-actions) {display:grid;gap:3px}
+.sk-linkgen-menu-head>div>small,.sk-linkgen-create>div:not(.sk-linkgen-create-actions)>small {font-size:9px;color:var(--muted);font-weight:450}
 .sk-linkgen-active-count {padding:5px 8px;border-radius:99px;background:#dcfce7;color:#047857;font-size:10px;font-weight:750}
 .sk-linkgen-create {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px;border:1px solid #dce6f7;border-radius:11px;background:linear-gradient(135deg,#f8faff,#f0f6ff)}
-.sk-linkgen-create>div:first-child>b {font-size:11px;color:var(--ink)}
+.sk-linkgen-create>div:not(.sk-linkgen-create-actions)>b {font-size:11px;color:var(--ink)}
+/* Di layar sempit tombol turun baris ke kiri: menu dibuka ke kanan supaya tidak terpotong. */
+@media (max-width:1399px){.sk-linkgen-menu {left:0;right:auto}}
+.sk-pvsales {display:grid;gap:6px;margin-bottom:14px}
+.sk-pvsales>b {font-size:12px;color:var(--ink)}
+.sk .sk-pvsales>select {width:100%;height:38px;min-height:0;border-radius:10px;font-size:13px;font-weight:600;text-overflow:ellipsis}
+.sk-linkgen-sales {grid-column:1/-1;display:grid;gap:5px}
+.sk-linkgen-sales>b {font-size:11px;color:var(--ink)}
+.sk-linkgen-sales>select {width:100%;height:34px;font-size:12px}
 .sk-linkgen-create-actions {display:flex;gap:6px}
 .sk .sk-pvbar .sk-linkgen-create-actions>button {display:grid;grid-template-columns:14px auto;grid-template-rows:1fr 1fr;align-content:center;align-items:center;column-gap:3px;height:38px;min-height:38px;padding:3px 7px;border:1px solid #c7d2fe;border-radius:9px;background:#fff;color:#4f46e5}
 .sk-linkgen-create-actions>button>svg {grid-row:1/3}
@@ -1706,6 +1714,8 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-form-status-details[open]>summary>svg {transform:rotate(180deg)}
 .sk-form-status-breakdown {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:7px;padding:8px;border:1px solid #dfe7f3;border-radius:9px;background:#fff}
 .sk-form-status-empty {display:grid;gap:7px;max-width:230px;margin-top:7px;padding:8px;border:1px solid #dfe7f3;border-radius:9px;background:#fff;color:#64748b;font-size:9px;line-height:1.4}
+.sk-form-status-sales {grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;padding:4px 2px 0;color:#64748b;font-size:9px}
+.sk-form-status-sales>b {color:var(--ink)}
 .sk .sk-form-status-empty>button {display:inline-flex;align-items:center;justify-content:center;justify-self:start;gap:5px;min-height:28px;padding:0 9px;border:1px solid #c7d2fe;border-radius:8px;background:#eef2ff;color:#4f46e5;font-size:9px;font-weight:750;box-shadow:none}
 .sk-form-status-metric {display:flex;align-items:center;gap:5px;min-width:0;color:#51627b;font-size:9px;line-height:1.25}
 .sk-form-status-metric>i {display:grid;place-items:center;flex:none;min-width:29px;padding:3px 4px;border-radius:6px;background:#eef2f7;color:#475569;font-size:8px;font-style:normal;font-weight:800;font-variant-numeric:tabular-nums}
