@@ -1522,7 +1522,10 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-rcard .rc-stack span {display:grid;place-items:center;min-width:0;font-size:11px;font-weight:700;color:#fff}
 .sk-rcard .rc-legend {display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
 .sk-rcard .dl {display:flex;flex-direction:column;min-width:0;font-size:12.5px;color:var(--ink)}
-.sk-rcard .dl.tall {max-height:420px;overflow-y:auto;padding-right:4px}
+/* Daftar produk bisa panjang: tingginya mengikuti kartu lain di baris yang sama, sisanya digulir. */
+.sk-rcard .dl.long {max-height:480px;overflow-y:auto;padding-right:4px}
+.sk-rcard .dl.long .dl-h {position:sticky;top:0;z-index:1;background:var(--sk-card)}
+@media(min-width:741px){.sk-rcard .dl.long{flex:1 1 0;min-height:420px;max-height:none}}
 .sk-rcard .dl-h,.sk-rcard .dl-r {display:grid;grid-template-columns:var(--cols);gap:12px;align-items:center}
 .sk-rcard .dl-h {padding:0 6px 7px;font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line)}
 .sk-rcard .dl-h span:not(:first-child),.sk-rcard .dl-r b {text-align:right}
