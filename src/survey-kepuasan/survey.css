@@ -302,7 +302,7 @@
 .qf2 .p b {position:relative;z-index:2;display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:23px;height:23px;border-radius:50%;border:1.5px solid #b9c9c4;background:#fff;color:var(--u);font:600 13px/23px "Plus Jakarta Sans","Inter",Arial,sans-serif;text-align:center;transition:background .2s,border-color .2s}
 .qf2 .p label::before {content:"";position:absolute;left:-50%;width:100%;top:50%;height:3px;margin-top:-1.5px;background:var(--l);transition:background .2s}
 .qf2 .p label:first-child::before,.qf2 .p label.tt::before {display:none}
-.qf2 .p label.f b {background:var(--c);border-color:var(--c);color:#fff}
+.qf2 .p label.f b {background:var(--cf,var(--c));border-color:var(--c);color:#fff}
 .qf2 .p label.f::before {background:var(--c)}
 .qf2 .p label.s b {box-shadow:0 0 0 2px #fff,0 0 0 3px var(--c)}
 .qf2 .p label:hover b {border-color:var(--t)}
@@ -1085,7 +1085,7 @@
 .sk-dash-reports {gap:10px;margin-top:10px}
 .sk-dash-report-card {min-height:340px;padding:15px!important}
 .sk-dash-report-head {margin-bottom:9px}
-.sk-dash-report-head h2 {gap:8px;font-size:16px}
+.sk-dash-report-head h2 {gap:8px;font-size:16px;line-height:1.25;white-space:normal}
 .sk-dash-report-head h2 svg {width:23px;height:23px}
 .sk-dash-report-head button {gap:4px;font-size:11px}
 .sk-dash-report-head button svg {width:15px;height:15px}
@@ -1124,6 +1124,11 @@
 .sk-nps-stacked {height:26px}
 .sk-nps-stacked span {font-size:11px}
 .sk-nps-legend {font-size:9px}
+.sk-dash-stack {display:flex;flex-direction:column;gap:10px;min-width:0}
+.sk-dash-stack>.sk-dash-report-card {min-height:0}
+.sk-dash-stack .sk-dash-report-sub {min-height:0;margin-bottom:6px}
+.sk-dash-stack>.sk-supplier-report {flex:1}
+.sk-supplier-report .sk-factor-bars {flex:1;min-height:130px;height:auto}
 @media(max-width:1200px){.sk-dash-reports{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:740px){
   .sk-kpi-grid-ref {grid-auto-columns:minmax(250px,85vw)}
@@ -1470,11 +1475,13 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-lkpi .k-layan .ic {color:#0d9488}
 .sk-lkpi .k-prod .ic {color:#7c3aed}
 @media(max-width:1200px){.sk-lkpi>:last-child:nth-child(odd){grid-column:1/-1}}
-.sk-ldet {display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,.8fr);gap:14px;margin-bottom:16px}
+.sk-ldet {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) minmax(0,.8fr) minmax(0,.8fr);gap:14px;margin-bottom:16px}
 .sk-ldet>.sk-panel {margin:0;display:flex;flex-direction:column;min-width:0;max-height:380px;overflow:auto}
 .sk-lrows {display:flex;flex-direction:column;gap:8px}
 .sk-lrow.nb {width:100%;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
 .sk-rcard {display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px 18px;border-radius:14px;border:1px solid var(--line);background:var(--sk-card);box-shadow:0 6px 20px -12px rgba(67,56,202,.28)}
+.sk-rstack {display:flex;flex-direction:column;gap:14px;min-width:0}
+.sk-rstack>.sk-rcard:last-child {flex:1}
 .sk-rcard header {display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start}
 .sk-rcard .ic {width:34px;height:34px;display:grid;place-items:center;border-radius:10px;color:var(--accent);background:color-mix(in srgb,var(--accent) 11%,transparent)}
 .sk-rcard h3 {margin:0;font-size:15px;color:var(--ink)}
@@ -1530,6 +1537,8 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-rcard .dl-h {padding:0 6px 7px;font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line)}
 .sk-rcard .dl-h span:not(:first-child),.sk-rcard .dl-r b {text-align:right}
 .sk-rcard .dl-r {padding:9px 6px;border-bottom:1px solid var(--line);border-radius:8px}
+.sk-rcard .dl.dense .dl-r {padding-block:5px}
+.sk-rcard .dl.dense .dl-nm {display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
 .sk-rcard .dl-r:last-child {border-bottom:0}
 .sk-rcard .dl-r:hover {background:var(--sk-hover)}
 .sk-rcard .dl-r b {font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
