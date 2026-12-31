@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiUrl } from '../api';
 import { ratings, LOW, periodLabel, itemName, toMap } from './scoring';
 import { PaperForm } from './paper';
+import { isContact, mailGhost, completeContact } from './contact';
 import './survey.css';
 
 export async function removeRequest(path) {
@@ -55,6 +56,12 @@ function Chips({options,value,onChange,multi,max,name,tt,disabled=false}){
   return <div className="chips">{list.map(o=>{const on=multi?value.includes(o):value===o;
     return <label key={o}><input type={multi?'checkbox':'radio'} name={name} checked={on} disabled={disabled||(multi&&!on&&value.length>=max)} onChange={e=>onChange?.(multi?(e.target.checked?[...value,o]:value.filter(x=>x!==o)):o)}/><span>{o==='TT'?'TT · Tidak tahu':o}</span></label>})}</div>;
 }
+// Bayangan @gmail.com muncul saat mengetik email; ditimpa bila domain lain diketik, dipakai bila dibiarkan.
+function ContactInput({q,value,onChange,compact}){
+  const ghost=mailGhost(value);
+  return <div className="qf2-contact"><input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={value} onChange={e=>onChange?.(e.target.value)} onBlur={()=>{const v=completeContact(value);if(v!==value)onChange?.(v)}}/>
+    {ghost&&<span className="gh" aria-hidden="true"><i>{value}</i>{ghost}</span>}</div>;
+}
 function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
   const set=(i,v)=>onChange?.(value.map((x,j)=>j===i?v:x));
   const rated=q.type==='scale'||q.type==='desc';
@@ -77,6 +84,7 @@ function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
     if(q.mode==='dropdown')ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<select aria-label={q.title} value={value} onChange={e=>onChange?.(e.target.value)}><option value="">{compact?q.title:'Pilih…'}</option>{q.options.map(o=><option key={o}>{o}</option>)}</select>;
     else ctl=<Chips options={q.options} multi={q.mode==='multi'} max={q.max} value={value} onChange={onChange} name={q.id} disabled={readOnly}/>;
   }else if(q.type==='long')ctl=readOnly?<div className="qf2-static-input qf2-static-long">{value||'—'}</div>:<textarea aria-label={q.title} maxLength={2000} value={value} onChange={e=>onChange?.(e.target.value)}/>;
+  else if(!readOnly&&isContact(q))ctl=<ContactInput q={q} value={value} onChange={onChange} compact={compact}/>;
   else ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<input className="x" aria-label={q.title} placeholder={compact?q.title:undefined} maxLength={100} value={value} onChange={e=>onChange?.(e.target.value)}/>;
   return <fieldset data-k={q.id} className={cls}>{label}{q.type==='choice'&&q.mode==='multi'&&!solo&&<small className="hint">Pilih maksimal {q.max}</small>}{ctl}</fieldset>;
 }
@@ -125,7 +133,7 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
       return;
     }
     fail('');if(preview)return;
-    working(true);try{await onSubmit({v:2,a})}catch(err){fail(err.message)}finally{working(false)}
+    working(true);try{const ready=customerView?{...a,...Object.fromEntries(real.filter(isContact).map(q=>[q.id,completeContact(a[q.id])]))}:a;await onSubmit({v:2,a:ready})}catch(err){fail(err.message)}finally{working(false)}
   }
   if (!customerView) {
     const paper = <PaperForm form={form} values={a} change={readOnly ? undefined : change}/>;

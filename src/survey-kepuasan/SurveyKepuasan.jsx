@@ -732,12 +732,14 @@ export default function SurveyKepuasan(){
         <div className="sk-covbody"><div className="sk-covtools"><input type="search" aria-label="Cari SO" placeholder="Cari SO, customer, barang, jenis…" value={cmq} onChange={e=>{setCmq(e.target.value);setCmpg(0)}}/><span>{cm.rows?all.length.toLocaleString('id-ID')+' item barang · '+new Set(all.map(r=>r.so)).size.toLocaleString('id-ID')+' SO':'Memuat…'}</span></div>
           {cm.rows&&<><Table heads={heads} rows={all.slice(cur*PER,cur*PER+PER).map(r=>[<strong>{r.so}</strong>,<span>{r.customer}<small className="sk-sub">{r.noCustomer} · {r.sales}</small></span>,r.barang,itemName(r.jenis),<span>{d(r.tgl)}{!r.terkirim&&r.tgl&&<small className="sk-sub">Estimasi, belum dikirim</small>}</span>])}/>
           <Pager total={all.length} page={cur} per={PER} onPage={setCmpg}/></>}</div></div></div>})()}
-  {rd&&<div className="sk-modal" role="dialog" aria-modal="true" onClick={()=>setRd(null)}><div className="sk-modal-box sk-covbox" onClick={e=>e.stopPropagation()}><div className="sk-modal-bar"><b>{rd.title}</b><button onClick={()=>setRd(null)}>Tutup</button></div><div className="sk-covbody"><span className="sk-covcount">{rd.rows.length} customer</span><Table heads={rd.heads} rows={rd.rows}/></div></div></div>}
+  {rd&&<div className="sk-modal" role="dialog" aria-modal="true" onClick={()=>setRd(null)}><div className="sk-modal-box sk-covbox" onClick={e=>e.stopPropagation()}><div className="sk-modal-bar"><b>{rd.title}</b><button onClick={()=>setRd(null)}>Tutup</button></div><div className="sk-covbody"><span className="sk-covcount">{rd.rows.length} {rd.unit||'data'}</span><Table heads={rd.heads} rows={rd.rows}/></div></div></div>}
   {page==='Laporan'&&can.laporan?.view&&(()=>{
     const f1=v=>v==null?'–':v.toLocaleString('id-ID',{minimumFractionDigits:1,maximumFractionDigits:1});
+    // Modal rincian: siapa saja yang mengisi dan jawabannya.
+    const openWho=(title,list,head='Jawaban')=>setRd({title,unit:'jawaban',heads:['Customer','Pengisi','Kontak','Sales','Tanggal isi',head],rows:list.map(x=>[<strong>{x.customer}</strong>,<Duo top={x.by||'Nama tidak diisi'} sub={x.role}/>,x.contact||'—',x.sales,<Duo top={x.at?new Date(x.at).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'}):'—'} sub={x.period&&periodLabel(x.period)}/>,<strong>{x.ans??x.rec}</strong>])});
     const openRd=(kind,name)=>{const g=n=>n==null?'–':f1(n);
-      if(kind==='sales')setRd({title:'Hasil sales · '+name,heads:['Customer','Status','CSI','Rekomendasi'],rows:(rep.sd[name]||[]).map(x=>[x.customer,<span className={'sk-tag s'+(x.status==='Sudah menjawab'?2:0)}>{x.status}</span>,x.csi==null?'–':g(x.csi)+'%',x.rec??'–'])});
-      else setRd({title:({prod:'Kepuasan produk',asp:'Kepuasan aspek',fak:'Faktor pemasok'})[kind]+' · '+name,heads:['Customer','Sales','Jawaban'],rows:(rep.who[kind].get(name)||[]).map(x=>[x.customer,x.sales,x.ans])})};
+      if(kind==='sales')setRd({title:'Hasil sales · '+name,unit:'customer',heads:['Customer','Status','CSI','Rekomendasi'],rows:(rep.sd[name]||[]).map(x=>[x.customer,<span className={'sk-tag s'+(x.status==='Sudah menjawab'?2:0)}>{x.status}</span>,x.csi==null?'–':g(x.csi)+'%',x.rec??'–'])});
+      else openWho(({prod:'Kepuasan produk',asp:'Kepuasan layanan',fak:'Pemilihan pemasok',tot:'Kepuasan terhadap Aqpa'})[kind]+' · '+(kind==='tot'?'Skor '+name:name),rep.who[kind].get(name)||[],kind==='prod'||kind==='asp'||kind==='tot'?'Nilai':'Jawaban')};
     const hb=(list,max,fmt,kind)=>list.length?list.map(x=>{const v=x.v??x.n,lo=x.v!=null&&x.v<4;return <button type="button" className={'sk-hb sk-hbx'+(lo?' lo':'')} key={x.name} title="Lihat customer dan jawabannya" onClick={()=>openRd(kind,x.name)}><span title={x.name}>{x.name}</span><i><u style={{width:Math.min(100,100*v/max)+'%'}}/></i><b>{fmt(x)}</b></button>}):<p className="sk-note">Belum ada data.</p>;
     const tb=(name,align=[],onRow)=>{const [head,...rows]=sections[name];return rows.length?<div className="sk-scroll sk-report-table"><table className="sk-rt"><thead><tr>{head.map((h,i)=><th key={h} className={align.includes(i)?'c':''}>{h}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j} data-label={head[j]} className={align.includes(j)?'c':''}>{onRow&&j===0?<button type="button" className="sk-csr" title="Lihat customer" onClick={()=>onRow(c)}>{c}</button>:c}</td>)}</tr>)}</tbody></table></div>:<p className="sk-note">Tidak ada.</p>};
     if(!rep.n)return <section className="sk-panel"><h2>Belum ada jawaban untuk dilaporkan</h2><p>Report terisi otomatis setelah jawaban customer masuk pada filter ini ({plabel}).</p></section>;
@@ -770,7 +772,7 @@ export default function SurveyKepuasan(){
     const topP=[...rep.prod].sort((a,b)=>b.v-a.v),topA=[...rep.asp].sort((a,b)=>b.v-a.v)[0];
     const topFak=rep.fak.slice(0,4);
     const tier=v=>v>=4.5?{l:'Sangat Puas',c:'#10b981'}:v>=4?{l:'Puas',c:'#3b82f6'}:v>=3?{l:'Cukup',c:'#f59e0b'}:{l:'Kurang',c:'#ef4444'};
-    const openRec=(label,list)=>setRd({title:'Rekomendasi · '+label,heads:['Customer','Sales','Rekomendasi'],rows:list.map(x=>[x.customer,x.sales,x.rec])});
+    const openRec=(label,list)=>openWho('Rekomendasi · '+label,list,'Skor');
     const rc=(cls,Icon,title,sub,onDetail,body)=><section className={'sk-rcard '+cls} key={title}><header><span className="ic"><Icon size={19}/></span><div className="tt"><h3>{title}</h3><p>{sub}</p></div><button type="button" className="lnk" onClick={onDetail}>Lihat Detail<ArrowRight size={14}/></button></header>{body}</section>;
     return <div className="sk-rp">
     <div className="sk-lkpi">
@@ -789,10 +791,10 @@ export default function SurveyKepuasan(){
       {rc('',ThumbsUp,'Kepuasan Terhadap Aqpa','Tingkat kepuasan pelanggan secara keseluruhan.',()=>setRd({title:'Distribusi kepuasan',heads:['Skor','Jumlah','Persentase'],rows:rep.dist.map((v,i)=>[String(i+1),v,pct(v,dN)+'%'])}),
         <>
           <p className="sk-note">CSI {rep.kpi[0][1]} · target 80% · {rep.n} jawaban</p>
-          <div className="dl" style={{'--cols':'minmax(0,1fr) 84px 40px'}}><div className="dl-h"><span>Skor</span><span>Persentase</span><span>Jumlah</span></div>{[5,4,3,2,1].map(s=><div className="dl-r" key={s} style={{'--t':tier(s).c}}><div className="dl-nm"><span>Skor {s}</span><small><em className="tg">{tier(s).l}</em></small></div><i className="dl-bar"><u style={{width:pct(rep.dist[s-1],dN)+'%'}}/></i><b>{rep.dist[s-1]}</b></div>)}</div>
+          <div className="dl" style={{'--cols':'minmax(0,1fr) 84px 40px'}}><div className="dl-h"><span>Skor</span><span>Persentase</span><span>Jumlah</span></div>{[5,4,3,2,1].map(s=><div className="dl-r" key={s} style={{'--t':tier(s).c}}><div className="dl-nm"><button type="button" className="dl-name" title="Lihat siapa yang mengisi" onClick={()=>openRd('tot',s)}>Skor {s}</button><small><em className="tg">{tier(s).l}</em></small></div><i className="dl-bar"><u style={{width:pct(rep.dist[s-1],dN)+'%'}}/></i><b>{rep.dist[s-1]}</b></div>)}</div>
         </>)}
       <div className="sk-rstack">
-      {rc('',Star,'Rekomendasi Aqpa','Kesediaan pelanggan merekomendasikan AQPA.',()=>setRd({title:'Detail rekomendasi',heads:['Customer','Sales','Rekomendasi'],rows:recs.map(x=>[x.customer,x.sales,x.rec])}),
+      {rc('',Star,'Rekomendasi Aqpa','Kesediaan pelanggan merekomendasikan AQPA.',()=>openRec('Semua skor',[...recs].sort((a,b)=>b.rec-a.rec)),
         <>
           <p className="sk-note">Rata-rata {rep.kpi[1][1]} · {recs.length} customer menjawab</p>
           <div className="dl dense" style={{'--cols':'minmax(0,1fr) 84px 40px'}}><div className="dl-h"><span>Skor</span><span>Persentase</span><span>Jumlah</span></div>{recRows.map(g=><div className="dl-r" key={g.s} style={{'--t':recTone[g.cat]}}><div className="dl-nm"><button type="button" className="dl-name" title="Lihat customer" onClick={()=>openRec('Skor '+g.s,g.list)}>Skor {g.s}</button><em className="tg">{g.cat}</em></div><i className="dl-bar" title={pct(g.list.length,recN)+'% dari customer'}><u style={{width:pct(g.list.length,recN)+'%'}}/></i><b>{g.list.length}</b></div>)}</div>
@@ -800,7 +802,7 @@ export default function SurveyKepuasan(){
       {rc('',ClipboardList,'Pemilihan Pemasok','Faktor penentu pelanggan memilih pemasok.',()=>setRd({title:'Detail pemilihan pemasok',heads:['Faktor','Jumlah','Persentase'],rows:rep.fak.map(x=>[x.name,x.n,pct(x.n,rep.n)+'%'])}),
         <>
           <p className="sk-note">{rep.n} jawaban · maksimal 3 pilihan per customer</p>
-          <div className="dl" style={{'--cols':'minmax(0,1fr) 84px 40px'}}><div className="dl-h"><span>Faktor pemilih</span><span>Persentase</span><span>Jumlah</span></div>{rep.fak.map(x=><div className="dl-r" key={x.name}><div className="dl-nm"><span>{x.name}</span><small>{pct(x.n,rep.n)}% dari responden</small></div><i className="dl-bar"><u style={{width:pct(x.n,rep.n)+'%'}}/></i><b>{x.n}</b></div>)}</div>
+          <div className="dl" style={{'--cols':'minmax(0,1fr) 84px 40px'}}><div className="dl-h"><span>Faktor pemilih</span><span>Persentase</span><span>Jumlah</span></div>{rep.fak.map(x=><div className="dl-r" key={x.name}><div className="dl-nm"><button type="button" className="dl-name" title="Lihat siapa yang mengisi" onClick={()=>openRd('fak',x.name)}>{x.name}</button><small>{pct(x.n,rep.n)}% dari responden</small></div><i className="dl-bar"><u style={{width:pct(x.n,rep.n)+'%'}}/></i><b>{x.n}</b></div>)}</div>
         </>)}
       </div>
     </div>
