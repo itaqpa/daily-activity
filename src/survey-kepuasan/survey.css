@@ -327,6 +327,10 @@
 .qf2-static-long {min-height:84px;align-items:flex-start;white-space:pre-wrap}
 .sk .qf2 input.x,.sk .qf2 select,.sk .qf2 textarea {width:100%;font-size:14px;color:#1c3230;border:1px solid #c5d3ce;border-radius:10px;background:#fff;padding:8px 11px;min-height:40px}
 .sk .qf2 textarea {min-height:84px;resize:vertical;display:block}
+.qf2-contact {position:relative;min-width:0}
+.qf2-contact .gh {position:absolute;inset:0;display:flex;align-items:center;overflow:hidden;padding:0 11px;border:1px solid transparent;font-size:14px;line-height:normal;white-space:pre;color:#8fa39d;pointer-events:none}
+.qf2-contact .gh i {visibility:hidden;font-style:normal}
+@media(max-width:480px){.qf2-contact .gh{font-size:16px}}
 .sk .qf2 :is(input.x,select,textarea):focus {outline:2.5px solid var(--t);outline-offset:0}
 .qf2 .end {display:flex;align-items:center;gap:16px;justify-content:flex-end;margin-top:18px}
 .qf2 #err {margin:0;color:var(--w);font-weight:600;flex:1}
@@ -1539,6 +1543,9 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-rcard .dl-r {padding:9px 6px;border-bottom:1px solid var(--line);border-radius:8px}
 .sk-rcard .dl.dense .dl-r {padding-block:5px}
 .sk-rcard .dl.dense .dl-nm {display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+/* Seluruh baris bisa diklik, bukan hanya namanya. */
+.sk-rcard .dl-r {position:relative}
+.sk-rcard .dl-r .dl-name::after {content:'';position:absolute;inset:0;cursor:pointer}
 .sk-rcard .dl-r:last-child {border-bottom:0}
 .sk-rcard .dl-r:hover {background:var(--sk-hover)}
 .sk-rcard .dl-r b {font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
