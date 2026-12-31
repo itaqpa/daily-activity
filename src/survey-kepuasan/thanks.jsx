@@ -14,13 +14,20 @@ function averageScore(form) {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length * 5 : null;
 }
 
+// Kolom kontak bisa berisi email, nomor, atau keduanya. Hanya nomor yang boleh dipakai untuk WhatsApp.
+function phoneIn(value) {
+  const text = String(value || '').replace(/\S*@\S*/g, ' ');
+  return (text.match(/\+?\d[\d\s().-]*\d/g) || []).map(item => item.trim())
+    .find(item => { const n = item.replace(/\D/g, '').length; return n >= 9 && n <= 15; }) || '';
+}
+
 function respondentPhone(form) {
   const answers = toMap(form.answers);
   const phoneQuestion = (form.questions || []).find(question =>
     /whats\s?app|telepon|handphone|kontak|nomor\s*(hp|ponsel|telepon)|email/i.test(question.title || '')
   );
-  const value = form.contact || form.whatsapp || form.phone || answers.contact || answers.whatsapp || answers.phone || (phoneQuestion && answers[phoneQuestion.id]);
-  return Array.isArray(value) ? value.find(Boolean)?.toString().trim() || '' : String(value || '').trim();
+  return [form.contact, form.whatsapp, form.phone, answers.contact, answers.whatsapp, answers.phone, phoneQuestion && answers[phoneQuestion.id]]
+    .flat().map(phoneIn).find(Boolean) || '';
 }
 
 export function ThanksCard({ form, onClose, phoneOptions = [] }) {

@@ -14,7 +14,6 @@ const COLUMNS = [
   { key: 'purchaser', label: 'Purchaser' },
   { key: 'tgl_perkiraan', label: 'Tgl. Perkiraan', className: 'whitespace-nowrap' },
   { key: 'tgl_bpb', label: 'Tgl. BPB', className: 'whitespace-nowrap' },
-  { key: 'limit_hari', label: 'Limit', className: 'text-right whitespace-nowrap' },
   { key: 'days_to_eta', label: 'Days To ETA', className: 'text-center whitespace-nowrap', filterable: false },
   { key: 'status', label: 'Status', className: 'text-center' },
   { key: 'mata_uang', label: 'Mata Uang', className: 'text-center' },
@@ -25,7 +24,6 @@ const COLUMNS = [
   { key: 'no_pr', label: 'No. PR', className: 'whitespace-nowrap' },
 ];
 
-const PAGE_SIZES = [10, 25, 50, 100];
 
 const STATUS_OPTIONS = ['Menunggu', 'Diproses', 'Ditutup'];
 
@@ -86,8 +84,6 @@ const getStatusStyle = (status) => STATUS_STYLES[String(status || '').toLowerCas
 export default function PurchasingDataPo() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState(null);
@@ -108,7 +104,6 @@ export default function PurchasingDataPo() {
 
   const handleSort = (column, direction) => {
     setSortConfig({ column, direction });
-    setPage(1);
     setActiveFilter(null);
   };
 
@@ -123,7 +118,6 @@ export default function PurchasingDataPo() {
       else delete next[column];
       return next;
     });
-    setPage(1);
   };
 
   const resetColumnFilter = (column) => {
@@ -132,7 +126,6 @@ export default function PurchasingDataPo() {
       delete next[column];
       return next;
     });
-    setPage(1);
   };
 
   useEffect(() => {
@@ -175,18 +168,13 @@ export default function PurchasingDataPo() {
   };
 
   const loadData = useCallback(async (opts = {}) => {
-    const currentPage = opts.page ?? page;
-    const currentLimit = opts.pageSize ?? pageSize;
     const currentSearch = opts.search ?? search;
     const currentStatus = opts.status ?? status;
 
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams({
-        page: String(currentPage),
-        limit: String(currentLimit)
-      });
+      const params = new URLSearchParams({ page: '1', limit: '200' });
       if (currentSearch.trim()) params.set('search', currentSearch.trim());
       if (currentStatus) params.set('status', currentStatus);
       if (sortConfig.column && sortConfig.direction) {
@@ -200,8 +188,18 @@ export default function PurchasingDataPo() {
       const response = await fetch(apiUrl(`purchasing/po?${params.toString()}`));
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Gagal memuat data PO.');
-      setRows(Array.isArray(result.data) ? result.data : []);
       setTotal(Number(result.meta?.total) || 0);
+      let allRows = Array.isArray(result.data) ? result.data : [];
+      const totalPages = Number(result.meta?.total_pages) || 1;
+      for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
+        const nextParams = new URLSearchParams(params);
+        nextParams.set('page', String(nextPage));
+        const nextResponse = await fetch(apiUrl(`purchasing/po?${nextParams.toString()}`));
+        const nextResult = await nextResponse.json().catch(() => ({}));
+        if (!nextResponse.ok) throw new Error(nextResult.error || 'Gagal memuat data PO.');
+        allRows = allRows.concat(Array.isArray(nextResult.data) ? nextResult.data : []);
+      }
+      setRows(allRows);
       setLastSyncAt(result.meta?.last_sync_at || null);
     } catch (err) {
       setError(err.message);
@@ -210,13 +208,7 @@ export default function PurchasingDataPo() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, search, status, sortConfig, selectedFilters]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => { loadData(); }, 0);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize]);
+  }, [search, status, sortConfig, selectedFilters]);
 
   // Debounce untuk search & status agar tidak fetch tiap ketikan.
   // Reset ke halaman 1 dilakukan di handler input, bukan di dalam effect.
@@ -242,10 +234,7 @@ export default function PurchasingDataPo() {
     return () => { active = false; clearInterval(timer); };
   }, []);
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(page, totalPages);
-
-  const resetToFirstPage = () => setPage(1);
+  const resetToFirstPage = () => {};
 
   const handleSync = async () => {
     if (syncing) return;
@@ -286,10 +275,10 @@ export default function PurchasingDataPo() {
     if (!rows.length) return;
     const header = COLUMNS.filter((c) => c.key !== 'no').map((c) => c.label);
     const lines = rows.map((row, idx) => [
-      (safePage - 1) * pageSize + idx + 1,
+      idx + 1,
       row.tgl_po || '', row.periode || '', row.no_po || '', row.revisi || '', row.kode || '',
       row.nama_pemasok || '', row.purchaser || '', row.tgl_perkiraan || '',
-      row.tgl_bpb || '', row.limit_hari ?? '', getDaysToEta(row).label, row.status || '',
+      row.tgl_bpb || '', getDaysToEta(row).label, row.status || '',
       row.mata_uang || '', row.jumlah_pesanan ?? '', row.top || '',
       row.deskripsi_pajak || '', row.no_so || '', row.no_pr || ''
     ].map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','));
@@ -298,7 +287,7 @@ export default function PurchasingDataPo() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `data-po-halaman-${safePage}.csv`;
+    link.download = 'data-po.csv';
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -329,7 +318,7 @@ export default function PurchasingDataPo() {
     return sortConfig.direction === 'asc' ? result : -result;
   });
 
-  const summary = useMemo(() => ({ from: total === 0 ? 0 : (safePage - 1) * pageSize + 1, to: Math.min(safePage * pageSize, total) }), [total, safePage, pageSize]);
+  const summary = useMemo(() => ({ from: total ? 1 : 0, to: total }), [total]);
 
   return (
     <PurchasingLayout>
@@ -471,7 +460,7 @@ export default function PurchasingDataPo() {
                 )}
                {!loading && sortedRows.map((row, idx) => (
                   <tr key={row.no_po || idx} className="hover:bg-teal-50/40 transition-colors">
-                    <td className="py-3 px-4 text-center text-slate-500">{(safePage - 1) * pageSize + idx + 1}</td>
+                    <td className="py-3 px-4 text-center text-slate-500">{idx + 1}</td>
                     <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{formatTanggal(row.tgl_po)}</td>
                     <td className="py-3 px-4 text-slate-600">{row.periode}</td>
                     <td className="py-3 px-4 font-semibold text-slate-800 whitespace-nowrap">{row.no_po}</td>
@@ -481,9 +470,6 @@ export default function PurchasingDataPo() {
                     <td className="py-3 px-4 text-slate-600">{row.purchaser || '-'}</td>
                     <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{formatTanggal(row.tgl_perkiraan)}</td>
                     <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{formatTanggal(row.tgl_bpb)}</td>
-                    <td className="py-3 px-4 text-right text-slate-700 whitespace-nowrap">
-                      {row.limit_hari === null || row.limit_hari === undefined ? '-' : `${row.limit_hari} hari`}
-                    </td>
                     <td className="py-3 px-4 text-center whitespace-nowrap"><span className={`inline-flex items-center justify-center rounded-full border px-2.5 py-1 text-xs font-semibold ${getDaysToEta(row).tone}`}>{getDaysToEta(row).label}</span></td>
                     <td className="py-3 px-4 text-center">
                       <span className={`inline-flex items-center px-2.5 py-1 rounded-full border text-xs font-bold ${getStatusStyle(row.status)}`}>
@@ -513,43 +499,11 @@ export default function PurchasingDataPo() {
 
           {/* Pagination */}
           <div className="border-t border-slate-100 px-5 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50/60">
-            <div className="flex items-center gap-2 text-sm text-slate-600">
-              <span>Tampilkan</span>
-              <select
-                value={pageSize}
-                onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
-                className="border border-slate-200 rounded-lg px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-teal-500/40 cursor-pointer"
-                aria-label="Baris per halaman"
-              >
-                {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
-              </select>
-              <span>baris</span>
-            </div>
+            <div className="text-sm text-slate-600">Semua {total} data ditampilkan</div>
             <div className="flex items-center gap-3">
               <span className="text-sm text-slate-600">
                 {summary.from} - {summary.to} dari {total}
               </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={safePage === 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-white disabled:opacity-40 transition-colors cursor-pointer"
-                  aria-label="Halaman sebelumnya"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="px-2 text-sm font-semibold text-slate-700">{safePage} / {totalPages}</span>
-                <button
-                  type="button"
-                  disabled={safePage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-white disabled:opacity-40 transition-colors cursor-pointer"
-                  aria-label="Halaman berikutnya"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
             </div>
           </div>
         </div>

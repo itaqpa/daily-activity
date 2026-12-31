@@ -4,7 +4,6 @@ import PurchasingLayout from './layout/PurchasingLayout';
 import { apiUrl } from '../api';
 import { useAuth } from '../context/AuthContext';
 
-const PAGE_SIZES = [10, 25, 50, 100];
 const STATUS_DOC_OPTIONS = ['Open', 'Proses', 'Finish', 'Pending', 'Batal'];
 const AKTUAL_OPTIONS = ['ON TIME', 'IN TIME', 'LATE'];
 
@@ -154,8 +153,6 @@ export default function PurchasingDocumentPo() {
 
   const [search, setSearch] = useState('');
   const [statusDoc, setStatusDoc] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -171,7 +168,6 @@ export default function PurchasingDocumentPo() {
 
   const handleSort = (column, direction) => {
     setSortConfig({ column, direction });
-    setPage(1);
     setActiveFilter(null);
   };
 
@@ -201,7 +197,6 @@ export default function PurchasingDocumentPo() {
       else delete next[column];
       return next;
     });
-    setPage(1);
   };
 
   const resetValueFilter = (column) => {
@@ -210,12 +205,9 @@ export default function PurchasingDocumentPo() {
       delete next[column];
       return next;
     });
-    setPage(1);
   };
 
   const loadData = useCallback(async (opts = {}) => {
-    const currentPage = opts.page ?? page;
-    const currentLimit = opts.pageSize ?? pageSize;
     const currentSearch = opts.search ?? search;
     const currentStatus = opts.statusDoc ?? statusDoc;
 
@@ -223,8 +215,8 @@ export default function PurchasingDocumentPo() {
     setError('');
     try {
       const params = new URLSearchParams({
-        page: String(currentPage),
-        limit: String(currentLimit)
+        page: '1',
+        limit: '200'
       });
       if (currentSearch.trim()) params.set('search', currentSearch.trim());
       if (currentStatus) params.set('status_doc', currentStatus);
@@ -239,8 +231,18 @@ export default function PurchasingDocumentPo() {
       const response = await fetch(apiUrl(`purchasing/document-po?${params.toString()}`));
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Gagal memuat data Document PO.');
-      setRows(Array.isArray(result.data) ? result.data : []);
       setTotal(Number(result.meta?.total) || 0);
+      let allRows = Array.isArray(result.data) ? result.data : [];
+      const totalPages = Number(result.meta?.total_pages) || 1;
+      for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
+        const nextParams = new URLSearchParams(params);
+        nextParams.set('page', String(nextPage));
+        const nextResponse = await fetch(apiUrl(`purchasing/document-po?${nextParams.toString()}`));
+        const nextResult = await nextResponse.json().catch(() => ({}));
+        if (!nextResponse.ok) throw new Error(nextResult.error || 'Gagal memuat data Document PO.');
+        allRows = allRows.concat(Array.isArray(nextResult.data) ? nextResult.data : []);
+      }
+      setRows(allRows);
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -248,13 +250,7 @@ export default function PurchasingDocumentPo() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, search, statusDoc, sortConfig, selectedFilters, nominalRange]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => { loadData(); }, 0);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize]);
+  }, [search, statusDoc, sortConfig, selectedFilters, nominalRange]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -293,12 +289,10 @@ export default function PurchasingDocumentPo() {
                 <input type="range" min="0" max="1000000000" step="100000" value={nominalRange.min || 0} onChange={(event) => {
                   const value = Math.min(Number(event.target.value), Number(nominalRange.max || 1000000000));
                   setNominalRange((current) => ({ ...current, min: value }));
-                  setPage(1);
                 }} className="absolute z-20 h-2 w-full cursor-pointer appearance-none bg-transparent" />
                 <input type="range" min="0" max="1000000000" step="100000" value={nominalRange.max || 1000000000} onChange={(event) => {
                   const value = Math.max(Number(event.target.value), Number(nominalRange.min || 0));
                   setNominalRange((current) => ({ ...current, max: value }));
-                  setPage(1);
                 }} className="absolute z-30 h-2 w-full cursor-pointer appearance-none bg-transparent" />
                 <div className="absolute top-2 h-1 w-full rounded bg-slate-200" />
               </div>
@@ -307,7 +301,7 @@ export default function PurchasingDocumentPo() {
                 <span>–</span>
                 <span className="rounded border border-slate-200 px-1.5 py-1">Rp {Number(nominalRange.max || 1000000000).toLocaleString('id-ID')}</span>
               </div>
-              <button type="button" onClick={() => { setNominalRange({ min: '', max: '' }); setPage(1); }} className="mt-2 text-xs text-red-600">
+              <button type="button" onClick={() => { setNominalRange({ min: '', max: '' }); }} className="mt-2 text-xs text-red-600">
                 Reset range
               </button>
               {/*
@@ -317,7 +311,6 @@ export default function PurchasingDocumentPo() {
                 value={nominalRange.min}
                 onChange={(event) => {
                   setNominalRange((current) => ({ ...current, min: event.target.value }));
-                  setPage(1);
                 }}
                 className="mb-2 w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
               />
@@ -327,13 +320,12 @@ export default function PurchasingDocumentPo() {
                 value={nominalRange.max}
                 onChange={(event) => {
                   setNominalRange((current) => ({ ...current, max: event.target.value }));
-                  setPage(1);
                 }}
                 className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
               />
               <button
                 type="button"
-                onClick={() => { setNominalRange({ min: '', max: '' }); setPage(1); }}
+                onClick={() => { setNominalRange({ min: '', max: '' }); }}
                 className="mt-2 text-xs text-red-600"
               >
                 Reset nominal
@@ -356,8 +348,6 @@ export default function PurchasingDocumentPo() {
     </span>
   );
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(page, totalPages);
 
   const saveDocumentRow = async (row, patch) => {
     setSavingNoPo(row.no_po);
@@ -439,7 +429,6 @@ export default function PurchasingDocumentPo() {
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  setPage(1);
                 }}
                 placeholder="Cari No. PO, Vendor, Kode, Purchaser, Keterangan..."
                 className="w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
@@ -450,7 +439,6 @@ export default function PurchasingDocumentPo() {
               value={statusDoc}
               onChange={(e) => {
                 setStatusDoc(e.target.value);
-                setPage(1);
               }}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
             >
@@ -596,7 +584,6 @@ export default function PurchasingDocumentPo() {
                 value={pageSize}
                 onChange={(e) => {
                   setPageSize(Number(e.target.value));
-                  setPage(1);
                 }}
                 className="rounded border border-slate-200 px-2 py-1 text-xs"
               >
