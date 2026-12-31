@@ -462,8 +462,10 @@ export default function SurveyKepuasan(){
     const csi = known(summary['CSI (%)']) ? summary['CSI (%)']+'%' : '—';
     const avgSat = known(summary['Kepuasan total (skala 5)']) ? Number(summary['Kepuasan total (skala 5)']) : null;
     const answered = forms.filter(f=>f.answers);
-    const satisf=answered.reduce((a,f)=>{const s=npsValue(f);if(s!=null){if(s>=9)a[0]++;else if(s>=7)a[1]++;else if(s>=5)a[2]++;else a[3]++}return a},[0,0,0,0]);
-    const slices = [['Sangat Puas',satisf[0],dark?'#818cf8':'#4f46e5'],['Puas',satisf[1],dark?'#6366f1':'#6366f1'],['Cukup Puas',satisf[2],dark?'#475569':'#94a3b8'],['Tidak Puas',satisf[3],dark?'#f87171':'#dc2626']];
+    // Kartu Product: persen dan sebarannya dihitung dari nilai produk, sama seperti halaman Laporan.
+    const prodPct=rep.prod?.length?rep.prod.reduce((a,x)=>a+x.v,0)/rep.prod.length/5*100:null;
+    const prodDist=(rep.pv||[]).reduce((a,v)=>{const n=Math.round(v);a[n>=5?0:n===4?1:n===3?2:3]++;return a},[0,0,0,0]),prodN=prodDist.reduce((a,b)=>a+b,0);
+    const prodStop=k=>prodDist.slice(0,k).reduce((a,b)=>a+b,0)/(prodN||1)*100+'%';
     const formsSent = forms.length;
     const waiting = forms.filter(f=>!f.answers&&f.token&&!f.link_used_at&&!f.link_revoked_at).length;
     const unanswered = formsSent-done, noLink = unanswered-waiting;
@@ -547,8 +549,8 @@ export default function SurveyKepuasan(){
         <ReportCardHead icon={Package} title="Kepuasan Terhadap Product" onClick={()=>go('Laporan')}/>
         <p className="sk-dash-report-sub">Kepuasan terhadap produk (EJM, EJF, SWG, dll).</p>
         <div className="sk-product-summary">
-          <div className="sk-score-ring" style={{'--score':avgSat==null?0:Math.min(100,avgSat/5*100)}}><div><b>{avgSat==null?'—':Math.round(avgSat/5*100)+'%'}</b><small>Kepuasan</small></div></div>
-          <div className="sk-score-legend">{[['Sangat Puas',satisf[0],'#5556ec'],['Puas',satisf[1],'#51a4f5'],['Cukup Puas',satisf[2],'#ffc13d'],['Tidak Puas',satisf[3],'#ef4444']].map(([label,count,color])=><div key={label}><i style={{background:color}}/><span>{label}</span><b>{share(count,satisf.reduce((a,b)=>a+b,0))}%</b></div>)}</div>
+          <div className={'sk-score-ring'+(prodN?'':' empty')} style={{'--s1':prodStop(1),'--s2':prodStop(2),'--s3':prodStop(3)}}><div><b>{prodPct==null?'—':prodPct.toLocaleString('id-ID',{minimumFractionDigits:1,maximumFractionDigits:1})+'%'}</b><small>Kepuasan</small></div></div>
+          <div className="sk-score-legend">{[['Sangat Puas',prodDist[0],'#5556ec'],['Puas',prodDist[1],'#51a4f5'],['Cukup Puas',prodDist[2],'#ffc13d'],['Tidak Puas',prodDist[3],'#ef4444']].map(([label,count,color])=><div key={label}><i style={{background:color}}/><span>{label}</span><b>{share(count,prodN)}%</b></div>)}</div>
         </div>
         <div className="sk-report-mini-title">Top Produk</div>
         <div className="sk-report-rank-list">{topProducts.map(x=><div className="sk-report-rank" key={x.name}><span title={x.name}>{x.name}</span><i><b style={{width:Math.max(4,x.v/5*100)+'%'}}/></i><strong>{x.v.toFixed(2)}</strong></div>)}{!topProducts.length&&<small className="sk-empty-sm">Belum ada nilai produk.</small>}</div>
@@ -776,9 +778,9 @@ export default function SurveyKepuasan(){
     const rc=(cls,Icon,title,sub,onDetail,body)=><section className={'sk-rcard '+cls} key={title}><header><span className="ic"><Icon size={19}/></span><div className="tt"><h3>{title}</h3><p>{sub}</p></div><button type="button" className="lnk" onClick={onDetail}>Lihat Detail<ArrowRight size={14}/></button></header>{body}</section>;
     return <div className="sk-rp">
     <div className="sk-lkpi">
-      {kpi(Package,'Nilai Product',pAvg==null?'–':f1(pAvg/5*100)+'%',rep.prod.length+' produk dinilai',r=>{const v=avgOf(r.prod);return v==null?null:v/5*100},'%',1,'k-prod',<div className="cols" aria-hidden="true">{prodTop.map(x=><i key={x.name} title={x.name+' · '+f1(x.v)} style={{height:Math.max(10,x.v/5*100)+'%'}}/>)}</div>)}
-      {kpi(Layers,'Nilai Layanan',aAvg==null?'–':f1(aAvg),aHi+' dari '+rep.asp.length+' aspek skor ≥ 4',r=>avgOf(r.asp),'',1,'k-layan',<div className="split" aria-hidden="true"><i className="hi" style={{flexGrow:aHi}}/><i className="lo" style={{flexGrow:rep.asp.length-aHi}}/></div>)}
       {kpi(Star,'Nilai Kepuasan',rep.kpi[2][1],'Rata-rata penilaian umum (skala 5)',r=>r.tot,'',1,'k-star',<div className="stars" aria-hidden="true"><span>★★★★★</span><b style={{'--f':Math.max(0,Math.min(100,(rep.tot||0)/5*100))+'%'}}>★★★★★</b></div>)}
+      {kpi(Layers,'Nilai Layanan',aAvg==null?'–':f1(aAvg),aHi+' dari '+rep.asp.length+' aspek skor ≥ 4',r=>avgOf(r.asp),'',1,'k-layan',<div className="split" aria-hidden="true"><i className="hi" style={{flexGrow:aHi}}/><i className="lo" style={{flexGrow:rep.asp.length-aHi}}/></div>)}
+      {kpi(Package,'Nilai Product',pAvg==null?'–':f1(pAvg/5*100)+'%',rep.prod.length+' produk dinilai',r=>{const v=avgOf(r.prod);return v==null?null:v/5*100},'%',1,'k-prod',<div className="cols" aria-hidden="true">{prodTop.map(x=><i key={x.name} title={x.name+' · '+f1(x.v)} style={{height:Math.max(10,x.v/5*100)+'%'}}/>)}</div>)}
       {kpi(ThumbsUp,'Nilai Rekomendasi',rep.kpi[1][1],'Rata-rata skor rekomendasi (skala 10)',r=>r.rec10,'',1,'k-nps',<div className="scale" aria-hidden="true"><i style={{left:Math.max(0,Math.min(100,(rep.rec10||0)*10))+'%'}}/></div>)}
     </div>
     <div className="sk-ldet">

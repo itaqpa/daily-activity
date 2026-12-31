@@ -983,7 +983,7 @@
 .sk-dash-report-sub {min-height:28px;color:var(--ink)!important;font-size:10px;line-height:1.4}
 .sk-report-mini-title {margin:8px 0 5px;padding-top:7px;border-top:1px solid var(--line);font-size:10px;font-weight:750;color:var(--ink)}
 .sk-product-summary {display:grid;grid-template-columns:104px minmax(0,1fr);align-items:center;gap:10px;min-height:112px}
-.sk-score-ring {display:grid;place-items:center;width:104px;height:104px;border-radius:50%;background:conic-gradient(#5556ec 0 46%,#51a4f5 46% 83%,#ffc13d 83% 95%,#ef4444 95% 100%);position:relative}
+.sk-score-ring {display:grid;place-items:center;width:104px;height:104px;border-radius:50%;background:conic-gradient(#5556ec 0 var(--s1),#51a4f5 var(--s1) var(--s2),#ffc13d var(--s2) var(--s3),#ef4444 var(--s3) 100%);position:relative}
 .sk-score-ring::before {content:"";position:absolute;inset:9px;border-radius:50%;background:var(--sk-card,#fff)}
 .sk-score-ring>div {position:relative;display:grid;text-align:center;line-height:1.05;color:var(--ink)}
 .sk-score-ring b {font-size:24px;letter-spacing:-.05em}
@@ -1064,7 +1064,8 @@
 .sk-nps-value {flex:none;color:#4338ca;font-size:11px;font-variant-numeric:tabular-nums}
 .sk-csi-caption {font-size:9px!important;line-height:1.35}
 .sk.dark .sk-score-ring::before {background:#0f172a}
-.sk.dark .sk-score-ring {background:conic-gradient(#818cf8 0 46%,#60a5fa 46% 83%,#fbbf24 83% 95%,#f87171 95% 100%)}
+.sk.dark .sk-score-ring {background:conic-gradient(#818cf8 0 var(--s1),#60a5fa var(--s1) var(--s2),#fbbf24 var(--s2) var(--s3),#f87171 var(--s3) 100%)}
+.sk .sk-score-ring.empty {background:var(--line)}
 .sk.dark .sk-satisfaction-gauge::before {border-color:#334155;border-bottom-color:transparent}
 .sk.dark .sk-satisfaction-gauge::after {border-top-color:#818cf8;border-left-color:#818cf8}
 .sk:not(.dark) .sk-kpi-grid-ref .sk-kpi {min-height:84px;padding:11px 14px}

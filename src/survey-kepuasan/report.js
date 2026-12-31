@@ -144,7 +144,7 @@ export async function downloadReport(type, title, sections, meta){
 const tierOf=v=>v>=4.5?'Sangat Puas':v>=4?'Puas':v>=3?'Cukup':'Kurang';
 export function laporanKpi(rep){
   const mean=l=>l.length?l.reduce((a,x)=>a+x.v,0)/l.length:null;
-  return [['Keseluruhan (CSI)',rep.kpi[0][1]],['Nilai Product',rep.prod.length?f1(mean(rep.prod)/5*100)+'%':'–'],['Nilai Layanan',f1(mean(rep.asp))],['Nilai Kepuasan',rep.kpi[2][1]],['Nilai Rekomendasi',rep.kpi[1][1]]];
+  return [['Keseluruhan (CSI)',rep.kpi[0][1]],['Nilai Kepuasan',rep.kpi[2][1]],['Nilai Layanan',f1(mean(rep.asp))],['Nilai Product',rep.prod.length?f1(mean(rep.prod)/5*100)+'%':'–'],['Nilai Rekomendasi',rep.kpi[1][1]]];
 }
 export function laporanSections(rep, base){
   const pct=v=>v==null?'–':f1(v)+'%';
@@ -157,7 +157,7 @@ export function laporanSections(rep, base){
   if(rep.rec10!=null)resume.push(['Loyalitas '+(rep.rec10>=9?'sangat kuat':rep.rec10>=7?'positif':'perlu perhatian'),'Rata-rata rekomendasi '+rep.kpi[1][1]+'.']);
   if(rep.tot!=null)resume.push(['Penilaian umum '+(rep.tot>=4?'positif':rep.tot>=3?'cukup':'rendah'),'Rata-rata '+f1(rep.tot)+' dari 5. '+aHi+' dari '+rep.asp.length+' aspek mendapat skor ≥ 4.']);
   return {
-    'Ringkasan':[['Indikator','Nilai'],['Keseluruhan (CSI)',rep.kpi[0][1]],['Nilai Product',pAvg==null?'–':f1(pAvg/5*100)+'%'],['Nilai Layanan',aAvg==null?'–':f1(aAvg)],['Nilai Kepuasan',rep.kpi[2][1]],['Nilai Rekomendasi (skala 10)',rep.kpi[1][1]],['Target CSI','80%'],['Jawaban',rep.n],['Customer menjawab',rep.cust]],
+    'Ringkasan':[['Indikator','Nilai'],['Keseluruhan (CSI)',rep.kpi[0][1]],['Nilai Kepuasan',rep.kpi[2][1]],['Nilai Layanan',aAvg==null?'–':f1(aAvg)],['Nilai Product',pAvg==null?'–':f1(pAvg/5*100)+'%'],['Nilai Rekomendasi (skala 10)',rep.kpi[1][1]],['Target CSI','80%'],['Jawaban',rep.n],['Customer menjawab',rep.cust]],
     'Kepuasan Terhadap Aqpa':[['Skor','Kategori','Jumlah','Persentase'],...[5,4,3,2,1].map(s=>[s,tierOf(s),rep.dist[s-1],pct(rep.dist[s-1]/(dN||1)*100)])],
     'Kepuasan Terhadap Layanan':[['Aspek (urutan form)','Rata-rata','Jumlah nilai','Kategori'],...rep.asp.map(x=>[x.name,f1(x.v),x.n,tierOf(x.v)])],
     'Kepuasan Terhadap Product':[['Produk','Rata-rata','Jumlah nilai','Kategori'],...[...rep.prod].sort((a,b)=>b.v-a.v).map(x=>[x.name,f1(x.v),x.n,tierOf(x.v)])],
