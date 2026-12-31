@@ -13,7 +13,7 @@ export async function removeRequest(path) {
 export async function request(path, body) {
   const res=await fetch(apiUrl('survey-kepuasan/'+path),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result=await res.json().catch(()=>null);
-  if(!res.ok)throw new Error(result?.error || ({401:'Sesi berakhir. Masuk kembali melalui portal.',403:'Akun ini tidak memiliki akses.',410:'Tautan sudah digunakan atau tidak aktif.'}[res.status]) || 'Layanan survei belum tersedia ('+res.status+').');
+  if(!res.ok)throw new Error(result?.error || ({401:'Sesi berakhir. Masuk kembali melalui portal.',403:'Akun ini tidak memiliki akses.',410:'Tautan sudah digunakan, tidak aktif, atau masa berlakunya habis.'}[res.status]) || 'Layanan survei belum tersedia ('+res.status+').');
   return result;
 }
 const blank=(q,items)=>q.type==='choice'&&q.mode==='multi'?[]:(q.type==='scale'||q.type==='desc')&&q.perItem?items.map(()=> ''):'';

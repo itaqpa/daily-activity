@@ -60,7 +60,7 @@ export function ShareButton({ url, busy, copied, onCopy, onWhatsApp, onGenerate 
       <p>Masukkan nomor WhatsApp customer. Chat akan terbuka dengan pesan pengingat dan link survei siap dikirim.</p>
       <label htmlFor="sk-wa-phone">Nomor WhatsApp</label><input id="sk-wa-phone" type="tel" inputMode="tel" autoFocus placeholder="08xxxxxxxxxx atau 62xxxxxxxxxx" value={phone} onChange={e=>{setPhone(e.target.value);setPhoneError('')}}/>
       {phoneError&&<small className="sk-wa-error">{phoneError}</small>}
-      <div className="sk-wa-notice">Link berlaku untuk satu responden dan hanya bisa digunakan satu kali.</div>
+      <div className="sk-wa-notice">Link berlaku untuk satu responden dan hanya bisa digunakan satu kali, paling lama 1 bulan sejak dibuat.</div>
       <div className="sk-wa-actions"><button type="button" className="sk-btn" onClick={()=>setWhatsapp(false)}>Batal</button><button type="submit" className="sk-btn-primary"><Send size={15}/> Buka WhatsApp</button></div>
     </form></div>}
   </div>;
