@@ -129,15 +129,16 @@ function TrendChart({formsIn}){
   const yOf=v=>base-v/max*(base-top);
   const pts=vals.map((v,i)=>[labels.length>1?left+24+i/(labels.length-1)*(right-left-36):(left+right)/2,yOf(v)]);
   const line=pts.map(([x,y],i)=>{if(!i)return 'M'+x+','+y;const [px,py]=pts[i-1],cx=(px+x)/2;return 'C'+cx+','+py+' '+cx+','+y+' '+x+','+y}).join(' ');
-  const peak=vals.lastIndexOf(mx),p=pts[peak],tip=p&&vals[peak].toLocaleString('id-ID'),tw=tip?tip.length*8+20:0;
+  // Triwulan yang ada datanya: titik penuh + angka. Yang kosong: titik kecil berongga.
+  const marks=pts.map(([x,y],i)=>{const tip=vals[i].toLocaleString('id-ID');return {x,y,tip,tw:tip.length*8+20,has:vals[i]>0}});
   return <div className="sk-trend-wrap" ref={box}>{w>0&&<svg className="sk-trend-svg" width={w} height={h} role="img" aria-label={'Jumlah respons per triwulan: '+labels.map((l,i)=>periodLabel(l)+' '+vals[i]).join(', ')}>
     <defs><linearGradient id="sk-trend-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#6366f1" stopOpacity=".28"/><stop offset="100%" stopColor="#6366f1" stopOpacity="0"/></linearGradient></defs>
     {ticks.map((t,i)=><g key={i}><line className="grid" x1={left} x2={right} y1={yOf(t)} y2={yOf(t)}/><text x={left-10} y={yOf(t)+4} textAnchor="end">{t.toLocaleString('id-ID')}</text></g>)}
     {pts.length>1&&<><path d={line+' L'+pts[pts.length-1][0]+','+base+' L'+pts[0][0]+','+base+' Z'} fill="url(#sk-trend-fill)"/><path className="line" d={line}/></>}
-    {p&&<line className="guide" x1={p[0]} x2={p[0]} y1={p[1]} y2={base}/>}
-    {pts.map(([x,y],i)=><circle key={i} className={i===peak?'peak':''} cx={x} cy={y} r={i===peak?5.5:3.5}/>)}
+    {marks.map((m,i)=>m.has&&<line key={i} className="guide" x1={m.x} x2={m.x} y1={m.y} y2={base}/>)}
+    {marks.map((m,i)=><circle key={i} className={m.has?'peak':''} cx={m.x} cy={m.y} r={m.has?5.5:3.5}><title>{periodLabel(labels[i])}: {m.tip} form terisi</title></circle>)}
     {labels.map((l,i)=><text key={i} x={pts[i][0]} y={h-6} textAnchor="middle">{l.replace(/(.*) (T.*)/,'$2 · $1')}</text>)}
-    {p&&<g transform={'translate('+Math.min(p[0],w-tw/2-1)+','+(p[1]-36)+')'}><rect className="tip" x={-tw/2} width={tw} height="24" rx="8"/><text className="tip-text" y="16.5" textAnchor="middle">{tip}</text></g>}
+    {marks.map((m,i)=>m.has&&<g key={i} transform={'translate('+Math.min(m.x,w-m.tw/2-1)+','+(m.y-36)+')'}><rect className="tip" x={-m.tw/2} width={m.tw} height="24" rx="8"/><text className="tip-text" y="16.5" textAnchor="middle">{m.tip}</text></g>)}
   </svg>}</div>;
 }
 function SatisfactionTrendChart({forms}){
