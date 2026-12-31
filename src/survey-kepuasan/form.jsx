@@ -29,7 +29,7 @@ const tone=(q,v)=>{
   const lvl=Math.max(1,Math.min(5,Math.round(Number(v)/q.max*5)));
   return RATING_COLORS[lvl];
 };
-function Dots({q,value,onChange,name,label,disabled=false}){
+function Dots({q,value,onChange,name,label,disabled=false,locked=false}){
   const vals=q.type==='nps'?Array.from({length:11},(_,i)=>String(i)):Array.from({length:q.max-q.min+1},(_,i)=>String(q.min+i));
   if(q.tt)vals.push('TT');
   const num=value!==''&&value!=='TT'?Number(value):null;
@@ -49,7 +49,7 @@ function Dots({q,value,onChange,name,label,disabled=false}){
   return <div className="p" role="radiogroup" aria-label={label} style={{'--c':num!=null?tone(q,num):'#2a7a70',...(num!=null&&tone(q,num)===RATING_COLORS[5]&&{'--cf':GOLD_FILL})}}>{vals.map((v,i)=>{
     const on=value===v,fill=num!=null&&v!=='TT'&&Number(v)<=num;
     const title=i===0?q.minLabel:v===String(q.max)||(q.type==='nps'&&v==='10')?q.maxLabel:undefined;
-    return <label key={v} title={title||undefined} className={(v==='TT'?'tt':'')+(fill?' f':'')+(on?' s':'')}><input type="radio" name={name} checked={on} disabled={disabled} onChange={()=>onChange?.(v)}/><b>{na(v)}</b></label>})}</div>;
+    return <label key={v} title={title||undefined} className={(v==='TT'?'tt':'')+(fill?' f':'')+(on?' s':'')}><input type="radio" name={name} checked={on} disabled={locked} onChange={()=>onChange?.(v)}/><b>{na(v)}</b></label>})}</div>;
 }
 function Chips({options,value,onChange,multi,max,name,tt,disabled=false}){
   const list=[...options,...(tt?['TT']:[])];
@@ -79,7 +79,7 @@ function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
   const cls=(miss.has(q.id)?'miss ':'')+(blk?'blk ':(spread||q.type!=='scale')?'stack ':'')+(q.type==='nps'?'nps ':'');
   let ctl;
   if(rated)ctl=<>{body(value,onChange,q.id,q.title)}{(spread||box)&&ends}</>;
-  else if(q.type==='nps')ctl=<><Dots q={q} value={value} onChange={onChange} name={q.id} label={q.title}/><div className="ends"><span>{q.minLabel||'Tidak mungkin'}</span><span>{q.maxLabel||'Sangat mungkin'}</span></div></>;
+  else if(q.type==='nps')ctl=<><Dots q={q} value={value} onChange={onChange} name={q.id} label={q.title} locked={readOnly}/><div className="ends"><span>{q.minLabel||'Tidak mungkin'}</span><span>{q.maxLabel||'Sangat mungkin'}</span></div></>;
   else if(q.type==='choice'){
     if(q.mode==='dropdown')ctl=readOnly?<div className="qf2-static-input" title={value||q.title}>{value||'Belum diisi'}</div>:<select aria-label={q.title} value={value} onChange={e=>onChange?.(e.target.value)}><option value="">{compact?q.title:'Pilih…'}</option>{q.options.map(o=><option key={o}>{o}</option>)}</select>;
     else ctl=<Chips options={q.options} multi={q.mode==='multi'} max={q.max} value={value} onChange={onChange} name={q.id} disabled={readOnly}/>;

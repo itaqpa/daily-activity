@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, Link2, Maximize, Minus, Plus, RefreshCw, Share2, MessageCircle, X, Send } from 'lucide-react';
 import { PaperForm, pdf } from './paper';
 
-const STEPS = [50, 75, 100, 125, 150, 200], PAPER = 794;
+const STEPS = [50, 75, 100, 125, 150, 200], PAPER = 794, DEFAULT_ZOOM = 130;
 
 // Form cetak dengan zoom. Jumlah halaman diambil dari PDF aslinya.
 export function PaperView({ form, id }) {
@@ -18,7 +18,7 @@ export function PaperView({ form, id }) {
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  const base = Math.min(PAPER, room), fit = Math.min(200, Math.floor(Math.max(base, room - 50) / base * 100)), zoomLevel=zoom??fit;
+  const base = Math.min(PAPER, room), fit = Math.min(200, Math.floor(Math.max(base, room - 50) / base * 100)), zoomLevel=zoom??Math.min(DEFAULT_ZOOM,fit);
   const smaller = STEPS.filter(s => s < zoomLevel).at(-1), bigger = STEPS.find(s => s > zoomLevel);
   return <>
     <div className="sk-pvzoom" role="toolbar" aria-label="Ukuran pratinjau">

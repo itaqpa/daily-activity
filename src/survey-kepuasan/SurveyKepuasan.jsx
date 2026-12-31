@@ -141,18 +141,25 @@ function TrendChart({formsIn}){
     {marks.map((m,i)=>m.has&&<g key={i} transform={'translate('+Math.min(m.x,w-m.tw/2-1)+','+(m.y-36)+')'}><rect className="tip" x={-m.tw/2} width={m.tw} height="24" rx="8"/><text className="tip-text" y="16.5" textAnchor="middle">{m.tip}</text></g>)}
   </svg>}</div>;
 }
-function SatisfactionTrendChart({forms}){
+const monthKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+// Masa pengumpulan jawaban: bulan terakhir triwulan sampai dua bulan sesudahnya, diperpanjang bila ada jawaban di luar itu.
+function collectMonths(period,forms){
+  const [year,quarter]=period.split(' T').map(Number),index=key=>Number(key.slice(0,4))*12+Number(key.slice(5))-1;
+  const start=year*12+quarter*3-1,filled=forms.filter(f=>f.answers&&f.submitted_at).map(f=>index(monthKey(new Date(f.submitted_at))));
+  const from=Math.min(start,...filled),to=Math.max(start+2,...filled);
+  return Array.from({length:to-from+1},(_,i)=>monthKey(new Date(Math.floor((from+i)/12),(from+i)%12,1)));
+}
+function SatisfactionTrendChart({forms,labels}){
   const box=useRef(null),[size,setSize]=useState({w:0,h:0});
   useEffect(()=>{const ro=new ResizeObserver(([e])=>setSize({w:e.contentRect.width,h:e.contentRect.height}));ro.observe(box.current);return()=>ro.disconnect()},[]);
-  const ym=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'),now=new Date();
-  const labels=Array.from({length:8},(_,i)=>ym(new Date(now.getFullYear(),now.getMonth()-7+i,1)));
-  const values=labels.map(label=>{const group=forms.filter(f=>f.answers&&f.submitted_at&&ym(new Date(f.submitted_at))===label);return {score:group.length?analyze(group).tot:null,count:group.length}});
-  const {w,h}=size,left=24,right=w-8,top=12,base=h-23,yOf=v=>base-v/5*(base-top);
+  const values=labels.map(label=>{const group=forms.filter(f=>f.answers&&f.submitted_at&&monthKey(new Date(f.submitted_at))===label);return {score:group.length?analyze(group).tot:null,count:group.length}});
+  const {w,h}=size,left=22,right=w-16,top=22,base=h-18,yOf=v=>base-v/5*(base-top);
   const points=values.map((v,i)=>v.score==null?null:[left+i/(labels.length-1)*(right-left),yOf(v.score)]).filter(Boolean);
   const line=points.map(([x,y],i)=>(i?'L':'M')+x+','+y).join(' '),last=points.at(-1),lastValue=values.findLast(v=>v.score!=null);
   const label=ymv=>MONTHS[Number(ymv.slice(5,7))-1].slice(0,3);
   return <div className="sk-trend-wrap sk-satisfaction-trend" ref={box}>{w>0&&<svg className="sk-trend-svg" width={w} height={h} role="img" aria-label={'Rata-rata kepuasan per bulan: '+labels.map((m,i)=>label(m)+' '+(values[i].score==null?'belum ada data':values[i].score.toFixed(2)+' dari 5, '+values[i].count+' jawaban')).join('; ')}>
-    {[0,1,2,3,4,5].map(t=><g key={t}><line className="grid" x1={left} x2={right} y1={yOf(t)} y2={yOf(t)}/><text x={left-7} y={yOf(t)+3} textAnchor="end">{t}</text></g>)}
+    {[1,3,5].map(t=><g key={t}><line className="grid" x1={left} x2={right} y1={yOf(t)} y2={yOf(t)}/><text x={left-7} y={yOf(t)+3} textAnchor="end">{t}</text></g>)}
+    {!points.length&&<g className="empty"><path className="line" d={'M'+left+','+base+' L'+right+','+base}/>{labels.map((m,i)=><circle key={m} className="peak" cx={left+i/(labels.length-1)*(right-left)} cy={base} r="3.5"><title>{label(m)}: belum ada data</title></circle>)}</g>}
     {points.length>1&&<path className="line" d={line}/>}
     {values.map((v,i)=>{if(v.score==null)return null;const x=left+i/(labels.length-1)*(right-left),y=yOf(v.score),active=i===values.findLastIndex(item=>item.score!=null);return <g key={labels[i]}><circle className={active?'peak':''} cx={x} cy={y} r={active?4.5:3.5}><title>{label(labels[i])}: {v.score.toFixed(2)} dari 5 ({v.count} jawaban)</title></circle></g>})}
     {labels.map((m,i)=><text key={m} x={left+i/(labels.length-1)*(right-left)} y={h-3} textAnchor="middle">{label(m)}</text>)}
@@ -167,21 +174,23 @@ function Spark({values,label}){
 function ReportCardHead({icon:Icon,title,onClick}){
   return <div className="sk-dash-report-head"><h2><Icon size={20}/>{title}</h2><button type="button" onClick={onClick}>Lihat Detail <ArrowRight size={13}/></button></div>;
 }
-function PrintSummary({forms,top}){
+function PrintSummary({forms:all,top,period}){
+  const [month,setMonth]=useState('');
+  const monthOf=f=>monthKey(new Date(f.submitted_at)),trendMonths=collectMonths(period,all),short=m=>MONTHS[Number(m.slice(5))-1].slice(0,3);
+  const months=[...new Set(all.filter(f=>f.answers&&f.submitted_at).map(monthOf))].sort().reverse(),picked=months.includes(month)?month:'';
+  const forms=picked?all.filter(f=>f.submitted_at&&monthOf(f)===picked):all;
   const rep=analyze(forms),respondentCount=forms.length;
   const answered=forms.filter(f=>f.answers),mean=values=>{const nums=values.map(x=>x.v).filter(Number.isFinite);return nums.length?nums.reduce((a,b)=>a+b,0)/nums.length:null};
   const recScores=answered.map(npsValue).filter(x=>x!=null),recAverage=recScores.length?recScores.reduce((a,b)=>a+b,0)/recScores.length/2:null;
-  const scores=[mean(rep.prod||[]),mean(rep.asp||[]),rep.tot,recAverage];
-  const labels=['Product','Layanan','Kepuasan','Rekomendasi'],colors=['#625cf0','#16b6c5','#f59e0b','#19aa7a'],icons=[Package,Headphones,ThumbsUp,Star];
-  const conclusion=rep.txt?.find(x=>/CSI/.test(x))||'Kesimpulan akan tampil setelah data penilaian tersedia.';
-  return <aside className="sk-print-summary">{top}
-    <h2><ChartColumn size={20}/> Ringkasan Hasil Survey</h2>
-    <div className="sk-print-respondents"><Users size={29}/><div><b>{respondentCount.toLocaleString('id-ID')}</b><small>Total Responden</small></div></div>
-    <h3>Rata-rata Nilai <Info size={13}/></h3>
-    <div className="sk-print-score-grid">{labels.map((label,i)=>{const Icon=icons[i],value=scores[i];return <div className="sk-print-score" key={label} style={{'--score-color':colors[i]}}><Icon size={19}/><b>{label}</b><strong>{value==null?'—':value.toFixed(2)} <small>/ 5</small></strong><i><span style={{width:value==null?'0%':Math.min(100,value/5*100)+'%'}}/></i></div>})}</div>
-    <div className="sk-print-trend-title"><ChartColumn size={15}/> Tren Kepuasan</div>
-    <div className="sk-print-trend"><SatisfactionTrendChart forms={forms}/></div>
-    <div className="sk-print-conclusion"><h3><Lightbulb size={16}/> Kesimpulan Singkat</h3><p>{conclusion}</p><small>{respondentCount?'Berdasarkan '+respondentCount+' jawaban responden di form ini.':'Belum ada jawaban di form ini.'}</small></div>
+  const scores=[['Product',Package,'product',mean(rep.prod||[])],['Layanan',Headphones,'layanan',mean(rep.asp||[])],['Kepuasan',ThumbsUp,'kepuasan',rep.tot],['Rekomendasi',Star,'rekomendasi',recAverage]];
+  return <aside className="sk-rs">{top}
+    <div className="sk-rs-head"><h2><ChartColumn size={17}/> Ringkasan Hasil Survey</h2>
+      <label className="sk-rs-pick"><CalendarDays size={12}/><select aria-label="Periode jawaban" value={picked} onChange={e=>setMonth(e.target.value)}><option value="">Semua</option>{months.map(m=><option key={m} value={m}>{MONTHS[Number(m.slice(5))-1].slice(0,3)+' '+m.slice(0,4)}</option>)}</select><ChevronDown size={11}/></label></div>
+    <div className="sk-rs-total"><Users size={26}/><div><b>{respondentCount.toLocaleString('id-ID')}</b><small>Total Responden</small></div><ClipboardList className="art" size={52} aria-hidden="true"/></div>
+    <h3>Rata-rata Nilai <span title="Rata-rata jawaban responden, skala 1 sampai 5"><Info size={12}/></span></h3>
+    <div className="sk-rs-scores">{scores.map(([label,Icon,key,value])=><div className={'sk-rs-score '+key} key={key}><Icon size={16}/><b>{label}</b><strong>{value==null?'—':value.toFixed(2)}<small> / 5</small></strong><i><span style={{width:value==null?'0%':Math.min(100,value/5*100)+'%'}}/></i></div>)}</div>
+    <div className="sk-rs-head"><h3>Tren Kepuasan</h3><small className="sk-rs-span">{'T'+period.split(' T')[1]+' · '+short(trendMonths[0])+'–'+short(trendMonths.at(-1))+' '+trendMonths.at(-1).slice(0,4)}</small></div>
+    <div className="sk-rs-trend"><SatisfactionTrendChart forms={forms} labels={trendMonths}/></div>
   </aside>;
 }
 function RespondentPanel({responses=[],summaryForms=[],links=[],total=0,loading=false,selectedId,onSelect,customer,formContext,locked='',onCopyLink,onSendLink,onMarkMessageSent}){
@@ -190,7 +199,7 @@ function RespondentPanel({responses=[],summaryForms=[],links=[],total=0,loading=
   const filledItems=responses.length?responses.map((response,index)=>{const answers=toMap(response.answers);return {...response,index,name:answers.name||answers.nama||'Responden '+(index+1),company:answers.company||answers.perusahaan||customer||'Pelanggan',filled:true}}):summaryForms.map((form,index)=>({id:form.id,index,name:form.customer||'Customer '+(index+1),company:form.sales||'Sales tidak tersedia',submitted_at:form.submitted_at,isForm:true,filled:true}));
   const unfilledItems=links.filter(link=>link.status==='active').map(link=>({id:'link-'+link.id,link,name:'Link '+linkNumbers.get(link.id),company:customer||'Link survei belum diisi',submitted_at:link.created_at,source:'Link survei',filled:false}));
   const items=[...filledItems,...unfilledItems].sort((a,b)=>new Date(b.submitted_at||0)-new Date(a.submitted_at||0));
-  const filledCount=filledItems.length,unfilledCount=unfilledItems.length,progress=items.length?Math.round(filledCount/items.length*100):0;
+  const filledCount=filledItems.length,unfilledCount=unfilledItems.length;
   const searched=items.filter(x=>(x.name+' '+x.company+' '+(x.source||'')+' '+(x.link?.link_code||'')+' '+(x.sales||x.link?.sales||'')).toLowerCase().includes(query.trim().toLowerCase()));
   const filtered=searched.filter(x=>status==='all'||(status==='filled'?x.filled:!x.filled));
   const pages=Math.max(1,Math.ceil(filtered.length/per)),current=Math.min(page,pages-1),visible=filtered.slice(current*per,(current+1)*per);
@@ -199,7 +208,6 @@ function RespondentPanel({responses=[],summaryForms=[],links=[],total=0,loading=
     <div className="sk-respondent-title"><h2><Users size={19}/> Daftar Responden</h2><b>{items.length.toLocaleString('id-ID')} data</b></div>
     <label className="sk-respondent-search"><Search size={15}/><input value={query} onChange={e=>{setQuery(e.target.value);setPage(0)}} placeholder="Cari nama, perusahaan, atau email..." aria-label="Cari responden"/></label>
     <div className="sk-respondent-filters" role="group" aria-label="Filter status responden">{[['filled','Terisi',filledCount],['unfilled','Belum',unfilledCount],['all','Semua',items.length]].map(([key,label,count])=><button key={key} type="button" className={status===key?'active':''} aria-pressed={status===key} onClick={()=>{setStatus(key);setPage(0)}}><i className={key==='filled'?'filled':key==='unfilled'?'unfilled':''}/>{label} ({count})</button>)}<span className="sk-respondent-filter-icon"><Funnel size={14}/></span></div>
-    <div className="sk-respondent-progress"><div><ChartColumn size={16}/><span>Progress Pengisian<b>{progress}%</b></span></div><div className="sk-respondent-progress-bar"><i style={{width:progress+'%'}}/></div><small>{filledCount} / {items.length}</small></div>
     {loading?<p className="sk-respondent-empty">Memuat daftar responden...</p>:!filtered.length?<p className="sk-respondent-empty">{items.length?'Tidak ada data yang cocok dengan filter.':'Belum ada responden atau link aktif.'}</p>:<>
       <div className="sk-respondent-list">{visible.map(item=>{const active=item.filled&&item.id===selectedId;const reminder=item.link?.message_reminder_at;const avatar=<span className="sk-respondent-avatar">{item.filled?item.name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase():<Link2 size={15}/>}</span>,copy=<span className="sk-respondent-copy"><b>{item.name}</b><small>{item.company}</small>{(item.sales||item.link?.sales)&&<small>Sales: {item.sales||item.link.sales}</small>}<small>{format(item.submitted_at)}</small>{reminder&&<small className={'sk-respondent-reminder '+(new Date(reminder)<=new Date()?'due':'')}>{new Date(reminder)<=new Date()?'Pengingat perlu dikirim':'Pengingat '+format(reminder)}</small>}</span>,statusTag=<span className={'sk-respondent-status '+(item.filled?'filled':'unfilled')}>{item.filled?'Terisi':'Belum Terisi'}</span>;
         return item.filled?<div className={'sk-respondent-filled-entry'+(active?' active':'')} key={item.id}><button type="button" className="sk-respondent-select" onClick={()=>onSelect(item.id,!!item.isForm)}>{avatar}{copy}{statusTag}</button>{active&&(locked?<button type="button" className="sk-respondent-feedback" disabled title={locked}><Lock size={13}/><span>Terkunci</span></button>:<button type="button" className="sk-respondent-feedback" onClick={()=>setFeedback({...formContext,answers:item.answers||formContext?.answers,customer:item.company||formContext?.customer})} title="Kirim feedback"><MessageCircle size={13}/><span>Kirim Feedback</span></button>)}<span className="sk-respondent-arrow">{active?<CircleCheck size={17}/>:<ArrowRight size={15}/>}</span></div>:<div className="sk-respondent-link-entry" key={item.id}><button type="button" className={'sk-respondent-item unfilled'+(openLinkId===item.link.id?' active':'')} aria-expanded={openLinkId===item.link.id} onClick={()=>setOpenLinkId(openLinkId===item.link.id?null:item.link.id)}>{avatar}{copy}{statusTag}<span className="sk-respondent-arrow"><ArrowRight size={15}/></span></button>{openLinkId===item.link.id&&<div className="sk-respondent-link-menu"><button type="button" onClick={()=>onCopyLink?.(item.link)}><Copy size={14}/> Salin Link</button><button type="button" onClick={()=>{setSendTarget(item.link);setRecipient(item.link.message_phone?'previous':'new');setPhone(item.link.message_phone||'');setPhoneError('')}}><MessageCircle size={14}/> {item.link.message_sent_at?'Kirim pengingat':'Kirim Pesan'}</button></div>}</div>})}</div>
@@ -211,6 +219,15 @@ function RespondentPanel({responses=[],summaryForms=[],links=[],total=0,loading=
       <p>Pesan untuk link {sendTarget.link_code} akan terbuka di WhatsApp.</p>{sendTarget.message_phone&&<label htmlFor="sk-history-recipient">Nomor tujuan<select id="sk-history-recipient" value={recipient} onChange={e=>{setRecipient(e.target.value);if(e.target.value==='new'&&recipient==='previous')setPhone('');setPhoneError('')}}><option value="previous">Nomor sebelumnya: {sendTarget.message_phone}</option><option value="new">Nomor baru</option></select></label>}<label htmlFor="sk-history-phone">{sendTarget.message_phone&&recipient==='previous'?'Nomor tersimpan':'Nomor WhatsApp'}</label><input id="sk-history-phone" type="tel" inputMode="tel" autoFocus placeholder="08xxxxxxxxxx atau 62xxxxxxxxxx" value={phone} readOnly={!!sendTarget.message_phone&&recipient==='previous'} onChange={e=>{setPhone(e.target.value);setPhoneError('')}}/>{phoneError&&<small className="sk-wa-error">{phoneError}</small>}<div className="sk-wa-notice">Saat WhatsApp dibuka, nomor ini tersimpan dan pengingat H+7 dijadwalkan.</div><div className="sk-wa-actions"><button type="button" onClick={()=>setSendTarget(null)}>Batal</button><button type="submit" className="sk-btn-primary"><Send size={15}/> Buka WhatsApp</button></div>
     </form></div>}
   </aside>;
+}
+function ExportMenu({busy=false,onPick}){
+  const [open,setOpen]=useState(false);
+  const root=useRef(null);
+  useEffect(()=>{if(!open)return;const h=e=>{if(root.current&&!root.current.contains(e.target))setOpen(false)};document.addEventListener('mousedown',h);return()=>document.removeEventListener('mousedown',h)},[open]);
+  return <div className={'sk-exp'+(open?' open':'')} ref={root}>
+    <button type="button" className="sk-exp-btn" disabled={busy} onClick={()=>setOpen(v=>!v)} aria-haspopup="menu" aria-expanded={open}><Download size={14}/> Export <ChevronDown size={13}/></button>
+    {open&&<div className="sk-exp-menu" role="menu">{['PDF','Word'].map(t=><button key={t} type="button" role="menuitem" disabled={busy} onClick={()=>{setOpen(false);onPick(t)}}><FileText size={14} className={t==='PDF'?'ic-pdf':'ic-word'}/> {t}</button>)}</div>}
+  </div>;
 }
 function LinkGenerator({links=[],busy=false,locked='',onGenerate,onCopy,onSend,onMarkSent,canDelete=false,onRevoke,sales=[],who='',onWho}){
   // Customer dengan beberapa sales: pilih dulu link ini untuk sales siapa.
@@ -669,21 +686,24 @@ export default function SurveyKepuasan(){
     const byPicker=multi&&<label className="sk-pvsales"><b>By Sales</b><select aria-label="Tampilkan form by sales" title={cur} value={names.includes(cur)?cur:''} onChange={e=>pickSales(e.target.value)}>{!names.includes(cur)&&<option value="" disabled>Gabungan (jawaban lama)</option>}{names.map(name=><option key={name} value={name}>{name}</option>)}</select></label>;
     const printForm=selectedResponse?{...form,answers:selectedResponse.answers,sales:cur}:multi?{...form,sales:cur,answers:null,submitted_at:null}:form;
     const formAnswers=resp?.responses?.length?resp.responses.map(r=>({...form,answers:r.answers,submitted_at:r.submitted_at,sales:r.sales||form.sales})).filter(r=>!multi||r.sales===cur):done?[form]:[];
-    return <div className="sk-detail">
-      <header className="sk-pvbar">
+    const respondentNode=<RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={formAnswers.length} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} locked={lockOf(form.period)} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/>;
+    const railNode=<div className="sk-pvrail">
+      <div className="sk-pvrail-head">
         <button type="button" className="sk-pvback" title="Kembali ke daftar" aria-label="Kembali ke daftar" onClick={()=>setView(null)}><ArrowLeft size={18}/></button>
-        <h1>Pratinjau form</h1>
-        <div className="sk-pvmeta"><span className="sk-chip">{x.customerNo}</span><span className={'sk-tag s'+(done?2:f?1:0)}>{done?'Sudah diisi'+(f?.response_count>1?' ('+f.response_count+' responden)':''):f?'Menunggu jawaban':'Belum dibuat'}</span></div>
-        <div className="sk-pvtabs" role="tablist" aria-label="Tampilan pratinjau">{[['cetak','Form cetak',Printer],['input','Form inputan',SquarePen]]
-        .map(([k,l,Icon])=><button key={k} type="button" role="tab" aria-selected={mode===k} onClick={()=>setPmode(k)}><Icon size={17}/> {l}</button>)}</div>
-        <div className="sk-pvacts">
-          {can?.form?.create&&<LinkGenerator links={linkHistory} busy={busy} locked={lockOf(x.period)} canDelete={can?.form?.delete} onRevoke={lnk=>run(()=>revokeLink(f?.id,lnk))}sales={names} who={names.includes(cur)?cur:''} onWho={pickSales} onGenerate={(count,name)=>makeLink(f?.id,x,count,name)} onCopy={lnk=>run(()=>copyHistoryLink(f?.id,lnk))} onSend={(lnk,phone)=>sendWhatsApp(f?.id,lnk,phone).catch(e=>{fail(e.message);return false})} onMarkSent={(lnk,phone)=>markMessageSent(f?.id,lnk,phone).catch(e=>{fail(e.message);return false})}/>}
-          {mode==='cetak'&&<button type="button" className="sk-pvprint" onClick={()=>window.print()}><Printer size={17}/> Cetak</button>}
-          {can?.form?.export&&['PDF','Word'].map(t=><button key={t} type="button" disabled={busy} title={'Unduh form cetak ('+t+')'} onClick={()=>run(()=>downloadPaper(t,multi?printForm:form))}><FileText size={17} className={t==='PDF'?'ic-pdf':'ic-word'}/> {t}</button>)}
-        </div>
-      </header>
-        {mode==='input'?<div className="sk-print-layout"><PrintSummary forms={formAnswers} top={byPicker}/><div className="sk sk-public sk-previewbox sk-pvinput"><AnswerForm key={(f?.id||'new')+'i'+form.items.join()+(selectedResponse?.id||cur)} form={printForm} customerView preview readOnly note={note}/></div><RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={formAnswers.length} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} locked={lockOf(form.period)} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/></div>
-        :<div className="sk-print-layout"><PrintSummary forms={formAnswers} top={byPicker}/><div className="sk-print-sheet"><PaperView form={printForm} id={(f?.id||'new')+form.items.join()+(selectedResponse?.id||(multi?cur:f?.submitted_at)||'')}/></div><RespondentPanel responses={resp?.responses||[]} summaryForms={f?.answers?[f]:[]} links={linkHistory} total={formAnswers.length} loading={done&&!resp} selectedId={resp?.selectedId} onSelect={(id,isForm)=>{if(isForm){const target=forms.find(item=>item.id===id),row=target&&records.find(item=>item.customerNo===target.customer_no&&item.period===target.period);if(target&&row)openView({x:row,f:target});return}setResp(current=>({...current,selectedId:id}))}} customer={form.customer} formContext={form} locked={lockOf(form.period)} onCopyLink={link=>run(()=>copyHistoryLink(f?.id,link))} onSendLink={(link,phone)=>sendWhatsApp(f?.id,link,phone).catch(e=>{fail(e.message);return false})} onMarkMessageSent={(link,phone)=>markMessageSent(f?.id,link,phone).catch(e=>{fail(e.message);return false})}/></div>}
+        <div className="sk-pvrail-title"><h1>Pratinjau<span> form</span></h1><div className="sk-pvmeta"><span className="sk-chip">{x.customerNo}</span><span className={'sk-tag s'+(done?2:f?1:0)}>{done?'Sudah diisi':f?'Menunggu':'Belum dibuat'}</span></div></div>
+      </div>
+      <div className="sk-pvtabs sk-pvrail-tabs" role="tablist" aria-label="Tampilan pratinjau">{[['cetak','Form cetak',Printer],['input','Form inputan',SquarePen]]
+        .map(([k,l,Icon])=><button key={k} type="button" role="tab" aria-selected={mode===k} onClick={()=>setPmode(k)}><Icon size={16}/> {l}</button>)}</div>
+      <div className="sk-pvacts sk-pvrail-acts">
+        {can?.form?.create&&<LinkGenerator links={linkHistory} busy={busy} locked={lockOf(x.period)} canDelete={can?.form?.delete} onRevoke={lnk=>run(()=>revokeLink(f?.id,lnk))}sales={names} who={names.includes(cur)?cur:''} onWho={pickSales} onGenerate={(count,name)=>makeLink(f?.id,x,count,name)} onCopy={lnk=>run(()=>copyHistoryLink(f?.id,lnk))} onSend={(lnk,phone)=>sendWhatsApp(f?.id,lnk,phone).catch(e=>{fail(e.message);return false})} onMarkSent={(lnk,phone)=>markMessageSent(f?.id,lnk,phone).catch(e=>{fail(e.message);return false})}/>}
+        {mode==='cetak'&&<button type="button" className="sk-pvprint" onClick={()=>window.print()}><Printer size={16}/> Cetak</button>}
+        {can?.form?.export&&<ExportMenu busy={busy} onPick={t=>run(()=>downloadPaper(t,multi?printForm:form))}/>}
+      </div>
+    </div>;
+    const leftCol=<div className="sk-pvleft">{railNode}<PrintSummary forms={formAnswers} top={byPicker} period={form.period}/>{respondentNode}</div>;
+    return <div className="sk-detail">
+      {mode==='input'?<div className="sk-print-layout">{leftCol}<div className="sk sk-public sk-previewbox sk-pvinput"><AnswerForm key={(f?.id||'new')+'i'+form.items.join()+(selectedResponse?.id||cur)} form={printForm} customerView preview readOnly note={note}/></div></div>
+        :<div className="sk-print-layout">{leftCol}<div className="sk-print-sheet"><PaperView form={printForm} id={(f?.id||'new')+form.items.join()+(selectedResponse?.id||(multi?cur:f?.submitted_at)||'')}/></div></div>}
     </div>})()}
   {page==='Master pertanyaan'&&isSurveySuperAdmin(authUser)&&data.templates[0]&&(()=>{
     const active=data.templates[0],archive=data.templates.slice(1);
