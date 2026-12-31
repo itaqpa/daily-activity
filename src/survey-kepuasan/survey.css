@@ -1479,7 +1479,7 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-lkpi .k-layan .ic {color:#0d9488}
 .sk-lkpi .k-prod .ic {color:#7c3aed}
 @media(max-width:1200px){.sk-lkpi>:last-child:nth-child(odd){grid-column:1/-1}}
-.sk-ldet {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) minmax(0,.8fr) minmax(0,.8fr);gap:14px;margin-bottom:16px}
+.sk-ldet {display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,.8fr);gap:14px;margin-bottom:16px}
 .sk-ldet>.sk-panel {margin:0;display:flex;flex-direction:column;min-width:0;max-height:380px;overflow:auto}
 .sk-lrows {display:flex;flex-direction:column;gap:8px}
 .sk-lrow.nb {width:100%;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
