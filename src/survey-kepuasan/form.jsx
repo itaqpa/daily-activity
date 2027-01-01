@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { apiUrl } from '../api';
 import { na, ratings, LOW, periodLabel, itemName, toMap } from './scoring';
 import { PaperForm } from './paper';
@@ -29,12 +29,12 @@ const tone=(q,v)=>{
   const lvl=Math.max(1,Math.min(5,Math.round(Number(v)/q.max*5)));
   return RATING_COLORS[lvl];
 };
-function Dots({q,value,onChange,name,label,disabled=false,locked=false}){
+function Dots({q,value,onChange,name,label,disabled=false,locked=false,wide=false}){
   const vals=q.type==='nps'?Array.from({length:11},(_,i)=>String(i)):Array.from({length:q.max-q.min+1},(_,i)=>String(q.min+i));
   if(q.tt)vals.push('TT');
   const num=value!==''&&value!=='TT'?Number(value):null;
   if(disabled){
-    const tt=q.tt,numericCount=vals.length-(tt?1:0),width=q.type==='nps'?800:numericCount*31+(tt?54:0),left=15,right=left+(numericCount-1)*31,step=numericCount>1?(right-left)/(numericCount-1):0,selected=num==null?-1:vals.slice(0,numericCount).findIndex(v=>Number(v)===num),active=num==null?'#2a7a70':tone(q,num),ttX=numericCount*31+8;
+    const tt=q.tt,numericCount=vals.length-(tt?1:0),numericWidth=wide?260:numericCount*31,width=q.type==='nps'?800:numericWidth+(tt?54:0),left=15,right=numericWidth-15,step=numericCount>1?(right-left)/(numericCount-1):0,selected=num==null?-1:vals.slice(0,numericCount).findIndex(v=>Number(v)===num),active=num==null?'#2a7a70':tone(q,num),ttX=numericWidth+8;
     return <div className="p qf2-static-dots" role="img" aria-label={label+': '+(na(value)||'belum diisi')}><svg width={width} height="38" viewBox={'0 0 '+width+' 38'} preserveAspectRatio="xMinYMid meet" aria-hidden="true">
       {active===RATING_COLORS[5]&&<defs><linearGradient id="qf-gold" x1="0" y1="0" x2="1" y2="1">{GOLD_STOPS.map(([o,c])=><stop key={o} offset={o} stopColor={c}/>)}</linearGradient></defs>}
       {numericCount>1&&<><line x1={left} y1="19" x2={right} y2="19" stroke="#d7e2de" strokeWidth="3"/>{selected>0&&<line x1={left} y1="19" x2={left+selected*step} y2="19" stroke={active} strokeWidth="3"/>}</>}
@@ -66,11 +66,10 @@ function Field({q,items,value,onChange,miss,box,compact,solo,readOnly=false}){
   const set=(i,v)=>onChange?.(value.map((x,j)=>j===i?v:x));
   const rated=q.type==='scale'||q.type==='desc';
   const spread=q.type==='nps'||(q.type==='scale'&&q.max-q.min>=6);
-  const dots=q.type==='scale'?q.max-q.min+1+(q.tt?1:0):0;
-  const ends=(q.minLabel||q.maxLabel)&&<div className="ends" style={box&&!spread&&dots?{width:dots*31+'px'}:undefined}><span>{q.minLabel}</span><span>{q.maxLabel}</span></div>;
+  const ends=(q.minLabel||q.maxLabel)&&<div className="ends"><span>{q.minLabel}</span><span>{q.maxLabel}</span></div>;
   const body=(v,on,name,label)=>q.type==='desc'
     ? <Chips options={q.options.map(o=>o.label)} tt={q.tt} value={v} onChange={on} name={name} disabled={readOnly}/>
-    : <Dots q={q} value={v} onChange={on} name={name} label={label} disabled={readOnly}/>;
+    : <Dots q={q} value={v} onChange={on} name={name} label={label} disabled={readOnly} wide={box&&!spread}/>;
   if(rated&&q.perItem)return <>
     {q.help&&<div className="qf2-sub"><small>{q.help}</small></div>}
     {items.map((it0,i)=>{const it=itemName(it0);return <fieldset key={it0} data-k={q.id+':'+i} className={(miss.has(q.id+':'+i)?'miss ':'')+(spread||q.type==='desc'?'stack':'')}><div className="q">{it}</div>{body(value[i],v=>set(i,v),q.id+i,it)}{spread&&ends}</fieldset>})}</>;
@@ -147,15 +146,23 @@ export function AnswerForm({form,onSubmit,onCancel,preview,readOnly,customerView
     <aside><h1>Survei Kepuasan Pelanggan</h1><Gasket done={done} total={units.length} score={ringScore}/>
       <dl><div><dt>Untuk</dt><dd>{form.customer}</dd></div>{form.sales&&<div><dt>Dari</dt><dd>{form.sales}, AQPA Indonesia</dd></div>}<div><dt>Periode</dt><dd>{periodLabel(form.period)}</dd></div></dl>
       <p className="in">Masukan Anda kami pakai untuk memperbaiki mutu produk dan layanan.</p>
-      <p className="lg">Pilih nilai pada jalur titik. N/A berarti tidak tahu atau belum pernah mengalami.</p></aside>
+      <div className="qf2-authorized-brand">
+        <img className="qf2-authorized-logo" src="/logo/authorized-gte-product.png" alt="Authorized distributor GTE Product"/>
+        <span className="qf2-authorized-caption">GTE PRODUCT</span>
+      </div></aside>
     <form onSubmit={submit} noValidate>
       <div className="two">{groups.map((g,i)=>{
         const box=!!g.head?.box,compact=g.list.length>1&&g.list.every(q=>q.type==='text'||(q.type==='choice'&&q.mode==='dropdown')),solo=g.list.length===1&&['choice','long'].includes(g.list[0].type)&&!!g.head;
         const size=g.list.reduce((n,q)=>n+((q.type==='scale'||q.type==='desc')&&q.perItem?items.length:1),0);
         const cls=(box?'sum full':g.list.some(q=>q.type==='nps')?'full':'')+(size>=8&&!box?' tall':'')+(compact?' idg':'');
-        return <section key={g.head?.id||'x'+i} className={cls}>
+        return <Fragment key={g.head?.id||'x'+i}>{box&&<div className="qf2-legend" aria-label="Skala nilai kepuasan">
+          <strong>Skala nilai:</strong>
+          {['Sangat tidak puas','Tidak puas','Cukup','Puas','Sangat puas'].map((label,i)=><span key={label} className="qf2-legend-item"><b className="qf2-legend-score" style={{background:i===4?GOLD_FILL:RATING_COLORS[i+1]}}>{i+1}</b>{label}</span>)}
+          <span className="qf2-legend-item"><b className="qf2-legend-score na">N/A</b>Tidak tahu atau belum pernah mengalami</span>
+        </div>}<section className={cls}>
         {g.head&&!box&&<><h2>{g.head.title}</h2>{g.head.help&&<p className="sub">{g.head.help}</p>}</>}
-        <div className="body">{g.list.map(q=><Field key={q.id} q={q} items={items} value={a[q.id]} onChange={v=>change(q.id,v)} miss={miss} box={box} compact={compact} solo={solo} readOnly={readOnly}/>)}</div></section>})}</div>
+        <div className="body">{g.list.map(q=><Field key={q.id} q={q} items={items} value={a[q.id]} onChange={v=>change(q.id,v)} miss={miss} box={box} compact={compact} solo={solo} readOnly={readOnly}/>)}</div>
+        </section></Fragment>})}</div>
       {!readOnly&&<div className="end"><p id="err" role="alert">{error}</p>{onCancel&&<button type="button" className="back" onClick={onCancel}>Kembali</button>}<button id="go" disabled={busy}>{busy?'Mengirim…':'Kirim jawaban'}</button></div>}
     </form></div>;
 }
