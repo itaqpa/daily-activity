@@ -4,7 +4,7 @@ export function createAuthLogMiddleware(pool, jwtSecret) {
   return async (req, res, next) => {
     // 1. Ambil token dari header Authorization: Bearer <token>
     const authHeader = req.headers.authorization;
-    let token = null;
+    let token;
     let decoded = null;
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -129,9 +129,9 @@ export function createAuthLogMiddleware(pool, jwtSecret) {
 
       try {
         await pool.query(
-          `INSERT INTO log_activity_all (user_id, username, action, module, description, ip_address, token_used) 
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [userId, username, action, module, description, ip, token]
+          `INSERT INTO log_activity_all (user_id, username, action, module, description, ip_address) 
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [userId, username, action, module, description, ip]
         );
       } catch (err) {
         console.error('Failed to log activity:', err);

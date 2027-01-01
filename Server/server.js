@@ -118,9 +118,9 @@ app.post('/api/global-logs/page-view', async (req, res) => {
     const description = `Membuka halaman: ${title} (${url})`;
 
     await pool.query(
-      `INSERT INTO log_activity_all (user_id, username, action, module, description, ip_address, token_used) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [userId, username, action, module, description, cleanIp, token]
+      `INSERT INTO log_activity_all (user_id, username, action, module, description, ip_address) 
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [userId, username, action, module, description, cleanIp]
     );
 
     res.status(200).json({ success: true });
@@ -139,7 +139,7 @@ app.get('/api/global-logs', async (req, res) => {
     }
 
     let query = `
-      SELECT l.*, j.level as user_level, u.divisi_id
+      SELECT l.id, l.user_id, l.username, l.action, l.module, l.description, l.ip_address, l.created_at, j.level as user_level, u.divisi_id
       FROM log_activity_all l
       LEFT JOIN users u ON u.id = l.user_id
       LEFT JOIN jabatans j ON j.id = u.jabatan_id
@@ -383,6 +383,16 @@ app.post('/api/login', async (req, res) => {
       return res.status(401).json({ message: 'Password salah!' });
     }
 
+    // Tingkatkan password lama (plaintext) ke bcrypt saat login berhasil, sekali saja.
+    if (!(user.password && user.password.startsWith('$2'))) {
+      try {
+        const hashBaru = await bcrypt.hash(password, 10);
+        await pool.query('UPDATE users SET password = $1 WHERE id = $2', [hashBaru, user.id]);
+      } catch (errHash) {
+        console.warn('Gagal meng-hash ulang password lama:', errHash.message);
+      }
+    }
+
     // Generate JWT token
     const token = jwt.sign(
       { id: user.id, name: user.name, email: user.email, jabatan_id: user.jabatan_id },
@@ -562,6 +572,7 @@ app.post('/api/users/bulk', async (req, res) => {
       const { name, username, email, password, is_active, divisi_id, jabatan_id, additional_roles } = u;
 
       if (!username) continue; // Wajib ada username
+      const hashedPassword = password ? await bcrypt.hash(password, 10) : null;
 
       let userId;
       const existingUser = await pool.query('SELECT id FROM users WHERE username = $1 LIMIT 1', [username]);
@@ -573,7 +584,7 @@ app.post('/api/users/bulk', async (req, res) => {
 
         if (password) {
           queryStr += ', password=$7 WHERE username=$6 RETURNING id';
-          updateParams.push(password); // Catatan: Sebaiknya di-hash jika ada sistem hashing (bcrypt)
+          updateParams.push(hashedPassword);
         } else {
           queryStr += ' WHERE username=$6 RETURNING id';
         }
@@ -584,7 +595,7 @@ app.post('/api/users/bulk', async (req, res) => {
         // Insert user
         const inserted = await pool.query(
           'INSERT INTO users (name, username, email, password, is_active, divisi_id, jabatan_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
-          [name, username, email, password || 'password123', is_active !== undefined ? is_active : true, divisi_id || null, jabatan_id || null]
+          [name, username, email, hashedPassword || await bcrypt.hash('password123', 10), is_active !== undefined ? is_active : true, divisi_id || null, jabatan_id || null]
         );
         userId = inserted.rows[0].id;
       }
