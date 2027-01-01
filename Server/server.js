@@ -397,7 +397,7 @@ app.post('/api/login', async (req, res) => {
     const token = jwt.sign(
       { id: user.id, name: user.name, email: user.email, jabatan_id: user.jabatan_id },
       JWT_SECRET,
-      { expiresIn: '8h' }
+      { expiresIn: '5d' }
     );
 
     // Hilangkan field password sebelum dikirim ke frontend
@@ -510,7 +510,13 @@ app.get('/api/me', async (req, res) => {
     const user = result.rows[0];
     const { password: _, ...userData } = user;
 
-    res.json({ user: userData });
+    // Perpanjang sesi: terbitkan token baru tiap kali profil diambil selama login masih sah.
+    const tokenBaru = jwt.sign(
+      { id: user.id, name: user.name, email: user.email, jabatan_id: user.jabatan_id },
+      JWT_SECRET,
+      { expiresIn: '5d' }
+    );
+    res.json({ user: userData, token: tokenBaru });
   } catch (error) {
     console.error('Fetch me error:', error);
     res.status(500).json({ message: 'Terjadi kesalahan pada server' });
@@ -539,7 +545,7 @@ app.get('/api/jabatans', wajibLogin(pool), async (req, res) => {
 app.use('/api/users', jagaUser(pool), jagaUserPurchasing(pool), userRoutes(pool));
 
 // Sales Team API
-app.get('/api/sales', async (req, res) => {
+app.get('/api/sales', wajibLogin(pool), async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT u.id, u.name, u.email, j.nama_jabatan,
@@ -622,7 +628,7 @@ app.post('/api/users/bulk', async (req, res) => {
 });
 
 // Customers API
-app.get('/api/customers', async (req, res) => {
+app.get('/api/customers', wajibLogin(pool), async (req, res) => {
   try {
     const { sales_id } = req.query;
 
@@ -656,7 +662,7 @@ app.get('/api/customers', async (req, res) => {
   }
 });
 
-app.post('/api/customers', async (req, res) => {
+app.post('/api/customers', wajibLogin(pool), async (req, res) => {
   const { no_akun, nama_customer, site_kota, sales_ids, status, note } = req.body;
   try {
     await pool.query('BEGIN');
@@ -684,7 +690,7 @@ app.post('/api/customers', async (req, res) => {
   }
 });
 
-app.post('/api/customers/bulk', async (req, res) => {
+app.post('/api/customers/bulk', wajibLogin(pool), async (req, res) => {
   const customers = req.body;
   try {
     await pool.query('BEGIN');
@@ -739,7 +745,7 @@ app.post('/api/customers/bulk', async (req, res) => {
   }
 });
 
-app.put('/api/customers/:id', async (req, res) => {
+app.put('/api/customers/:id', wajibLogin(pool), async (req, res) => {
   const { id } = req.params;
   const { no_akun, nama_customer, site_kota, sales_ids, note } = req.body;
   try {
@@ -771,7 +777,7 @@ app.put('/api/customers/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/customers/:id', async (req, res) => {
+app.delete('/api/customers/:id', wajibLogin(pool), async (req, res) => {
   const { id } = req.params;
   try {
     await pool.query('DELETE FROM customers WHERE id = $1', [id]);
@@ -781,7 +787,7 @@ app.delete('/api/customers/:id', async (req, res) => {
   }
 });
 
-app.put('/api/customers/:id/approve', async (req, res) => {
+app.put('/api/customers/:id/approve', wajibLogin(pool), async (req, res) => {
   const { id } = req.params;
   try {
     const custResult = await pool.query(
@@ -798,7 +804,7 @@ app.put('/api/customers/:id/approve', async (req, res) => {
 });
 
 // --- ACTIVITIES API ---
-app.get('/api/activities', async (req, res) => {
+app.get('/api/activities', wajibLogin(pool), async (req, res) => {
   try {
     let scopeRes = await getUserPermissionScope(pool, req.user, 'riwayat_aktivitas_view');
     if (scopeRes.scope === 'ALL' && !scopeRes.isSuperAdmin) {
@@ -1332,17 +1338,17 @@ app.post('/api/permissions/user/:id', async (req, res) => {
     res.status(500).json({ error: 'Gagal memperbarui permission user' });
   }
 });
-app.use('/api/install-projects', installationProjectsRoutes);
-app.use('/api/install-project-v2', installProjectV2Routes);
-app.use('/api/manpower', manpowerRoutes(pool));
-app.use('/api/install-projects/manpower', manpowerRoutes(pool));
-app.use('/api/daily-progress', dailyProgressRoutes(pool));
-app.use('/api/cost-project', costProjectRoutes(pool));
-app.use('/api/report', reportRoutes(pool));
-app.use('/api/activity-logs', activityLogsRoutes);
-app.use('/api/survey-engine', surveyEngineRoutes(pool));
-app.use('/api/industrial-mapping', industrialMappingRoutes(pool));
-app.use('/api/recovery', recoveryRoutes(pool));
+app.use('/api/install-projects', wajibLogin(pool), installationProjectsRoutes);
+app.use('/api/install-project-v2', wajibLogin(pool), installProjectV2Routes);
+app.use('/api/manpower', wajibLogin(pool), manpowerRoutes(pool));
+app.use('/api/install-projects/manpower', wajibLogin(pool), manpowerRoutes(pool));
+app.use('/api/daily-progress', wajibLogin(pool), dailyProgressRoutes(pool));
+app.use('/api/cost-project', wajibLogin(pool), costProjectRoutes(pool));
+app.use('/api/report', wajibLogin(pool), reportRoutes(pool));
+app.use('/api/activity-logs', wajibLogin(pool), activityLogsRoutes);
+app.use('/api/survey-engine', wajibLogin(pool), surveyEngineRoutes(pool));
+app.use('/api/industrial-mapping', wajibLogin(pool), industrialMappingRoutes(pool));
+app.use('/api/recovery', wajibLogin(pool), recoveryRoutes(pool));
 app.use('/api/purchasing', purchasingRoutes(pool));
 app.use('/api/survey-kepuasan', surveyRoutes(pool));
 

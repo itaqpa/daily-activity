@@ -4,7 +4,7 @@
 
 import { offlineDb } from './db';
 
-const OFFLINE_AUTH_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
+const OFFLINE_AUTH_TTL_MS = 5 * 24 * 60 * 60 * 1000; // 5 hari
 
 // Helper: Ubah buffer ke hex
 function bufferToHex(buffer) {
