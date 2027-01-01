@@ -23,6 +23,8 @@ import recoveryRoutes from './routes/recoveryRoutes.js';
 import industrialMappingRoutes from './routes/industrialMappingRoutes.js';
 import purchasingRoutes from './routes/purchasingRoutes.js';
 //test
+import { jagaHakAkses, jagaUser, wajibLogin } from './middleware/userAccess.js';
+import { JWT_SECRET } from './utils/jwtSecret.js';
 import { jagaUserPurchasing, simpanMatrixPurchasing } from './middleware/purchasingAccess.js';
 import { createAuthLogMiddleware } from './middleware/authLogMiddleware.js';
 import { getUserPermissionScope } from './utils/dataScopeHelper.js';
@@ -71,9 +73,6 @@ pool.connect(async (err, client, release) => {
   }
 });
 
-// Secret for JWT
-const JWT_SECRET = process.env.JWT_SECRET || 'rahasia_negara_aqpa';
-
 // Gunakan Middleware Global untuk Auth dan Log Aktivitas
 app.use(createAuthLogMiddleware(pool, JWT_SECRET));
 
@@ -95,7 +94,7 @@ app.post('/api/global-logs/page-view', async (req, res) => {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.substring(7);
       try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'rahasia');
+        const decoded = jwt.verify(token, JWT_SECRET);
         userId = decoded.id;
         username = decoded.name || decoded.email || 'User';
       } catch (err) { }
@@ -366,7 +365,7 @@ app.post('/api/login', async (req, res) => {
     const user = result.rows[0];
 
     // Cek apakah user aktif
-    if (user.is_active === false) {
+    if (user.is_active === false || user.deleted_at) {
       return res.status(403).json({ message: 'Akun Anda telah dinonaktifkan. Silakan hubungi admin.' });
     }
 
@@ -508,7 +507,7 @@ app.get('/api/me', async (req, res) => {
   }
 });
 
-app.get('/api/divisis', async (req, res) => {
+app.get('/api/divisis', wajibLogin(pool), async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM divisis ORDER BY id ASC');
     res.json(result.rows);
@@ -517,7 +516,7 @@ app.get('/api/divisis', async (req, res) => {
   }
 });
 
-app.get('/api/jabatans', async (req, res) => {
+app.get('/api/jabatans', wajibLogin(pool), async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM jabatans ORDER BY id ASC');
     res.json(result.rows);
@@ -527,7 +526,7 @@ app.get('/api/jabatans', async (req, res) => {
 });
 
 // Users API Route (Modular)
-app.use('/api/users', jagaUserPurchasing(pool), userRoutes(pool));
+app.use('/api/users', jagaUser(pool), jagaUserPurchasing(pool), userRoutes(pool));
 
 // Sales Team API
 app.get('/api/sales', async (req, res) => {
@@ -1129,6 +1128,8 @@ app.delete('/api/activities/:id', async (req, res) => {
 // API MANAJEMEN HAK AKSES (PRIVILEGE)
 // ==========================================
 
+app.use('/api/permissions', jagaHakAkses(pool));
+
 // 1. Ambil semua master permissions
 app.get('/api/permissions', async (req, res) => {
   try {
@@ -1140,7 +1141,6 @@ app.get('/api/permissions', async (req, res) => {
 });
 
 // 2. Divisi Permissions (GET & POST)
-app.get('/api/debug-user/:email', async (req, res) => { const result = await pool.query('SELECT u.email, u.divisi_id, u.jabatan_id, j.nama_jabatan, d.nama_divisi, (SELECT json_agg(p.nama_permission) FROM (SELECT permission_id FROM divisi_permissions WHERE divisi_id = u.divisi_id UNION SELECT permission_id FROM jabatan_permissions WHERE jabatan_id = u.jabatan_id AND (divisi_id = u.divisi_id OR divisi_id IS NULL) AND (divisi_id = u.divisi_id OR divisi_id IS NULL) UNION SELECT jp.permission_id FROM user_additional_roles uar JOIN jabatan_permissions jp ON jp.jabatan_id = uar.jabatan_id WHERE uar.user_id = u.id AND (jp.divisi_id = u.divisi_id OR jp.divisi_id IS NULL) UNION SELECT permission_id FROM user_permissions WHERE user_id = u.id) all_perms JOIN permissions p ON p.id = all_perms.permission_id) as perms FROM users u LEFT JOIN jabatans j ON u.jabatan_id = j.id LEFT JOIN divisis d ON u.divisi_id = d.id WHERE u.email = ', [req.params.email]); res.json(result.rows[0]); });
 app.get('/api/permissions/divisi/:id', async (req, res) => {
   try {
     const { id } = req.params;

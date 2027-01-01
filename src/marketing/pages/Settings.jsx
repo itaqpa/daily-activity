@@ -34,15 +34,10 @@ export default function Settings() {
         payload.password = formData.password;
       }
 
-      const updateData = {
-        ...user,
-        ...payload
-      };
-
       const response = await fetch(apiUrl(`/users/${user.id}`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updateData)
+        body: JSON.stringify({ ...user, ...payload, profil_saja: true })
       });
 
       if (response.ok) {

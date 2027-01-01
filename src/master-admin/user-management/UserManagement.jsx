@@ -4,6 +4,7 @@ import { Edit2, Trash2, UserPlus, CheckCircle, XCircle, Download, UploadCloud, X
 import { apiUrl } from '../../api';
 import FormUserManagement from './components/FormUserManagement';
 import Papa from 'papaparse';
+import { useAuth } from '../../context/AuthContext';
 import usePurchasingPermissions from '../../purchasing-dept/usePurchasingPermissions';
 import PurchasingLayout from '../../purchasing-dept/layout/PurchasingLayout';
 
@@ -11,10 +12,11 @@ const PURCHASING_ROLES = ['Staff', 'Admin Staff', 'Leader', 'SPV', 'Manager'];
 
 export default function UserManagement({ purchasingOnly = false, noLayout = false }) {
   const izin = usePurchasingPermissions('user_management');
-  // Di luar modul Purchasing, hak akses halaman ini diatur oleh Master Admin.
-  const canCreate = !purchasingOnly || izin.canCreate;
-  const canEdit = !purchasingOnly || izin.canEdit;
-  const canDelete = !purchasingOnly || izin.canDelete;
+  const { hasPermission } = useAuth();
+  // Di luar modul Purchasing berlaku izin user_* dari Manajemen Akses.
+  const canCreate = purchasingOnly ? izin.canCreate : izin.isSuperAdmin || hasPermission('user_create');
+  const canEdit = purchasingOnly ? izin.canEdit : izin.isSuperAdmin || hasPermission('user_edit');
+  const canDelete = purchasingOnly ? izin.canDelete : izin.isSuperAdmin || hasPermission('user_delete');
   const canExport = !purchasingOnly || izin.canExport;
   const [users, setUsers] = useState([]);
   const [divisis, setDivisis] = useState([]);
@@ -153,7 +155,8 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
         setFormData({ id: null, name: '', username: '', email: '', password: '', is_active: true, divisi_id: '', jabatan_id: '' });
         setIsEditing(false);
       } else {
-        alert('Gagal menyimpan data user.');
+        const result = await response.json().catch(() => ({}));
+        alert(result.error || 'Gagal menyimpan data user.');
       }
     } catch (error) {
       console.error('Error submitting form:', error);
@@ -203,6 +206,9 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
       });
       if (response.ok) {
         fetchUsers();
+      } else {
+        const result = await response.json().catch(() => ({}));
+        alert(result.error || 'Gagal mengubah status user.');
       }
     } catch (error) {
       console.error('Error toggling status:', error);

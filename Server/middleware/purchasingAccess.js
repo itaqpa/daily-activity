@@ -6,7 +6,7 @@ const AKTOR_SQL = `
     FROM users u
     LEFT JOIN jabatans j ON j.id = u.jabatan_id
     LEFT JOIN divisis d ON d.id = u.divisi_id
-   WHERE u.id = $1 AND u.deleted_at IS NULL AND COALESCE(u.is_active, TRUE)`;
+   WHERE u.id = $1 AND ($2 OR (u.deleted_at IS NULL AND COALESCE(u.is_active, TRUE)))`;
 
 // Harus sama dengan izin yang dikirim saat login (/api/me) supaya tombol yang
 // terlihat di layar dan yang diterima server tidak berbeda.
@@ -29,8 +29,12 @@ const IZIN_SQL = `
        )
   ) AS allowed`;
 
-export async function aksesPurchasing(pool, userId) {
-  const row = userId ? (await pool.query(AKTOR_SQL, [userId])).rows[0] : null;
+export async function punyaIzin(pool, userId, namaIzin) {
+  return Boolean((await pool.query(IZIN_SQL, [userId, namaIzin])).rows[0]?.allowed);
+}
+
+export async function aksesPurchasing(pool, userId, { termasukNonaktif = false } = {}) {
+  const row = userId ? (await pool.query(AKTOR_SQL, [userId, termasukNonaktif])).rows[0] : null;
   const role = String(row?.role || '').trim().toLowerCase();
   const jabatan = String(row?.nama_jabatan || '').trim();
   const superAdmin = Boolean(row) && (Number(row.jabatan_id) === 1
@@ -38,13 +42,14 @@ export async function aksesPurchasing(pool, userId) {
     || ['admin', 'superadmin', 'super admin', 'super-admin'].includes(role));
   const divisiPurchasing = /purchasing/i.test(row?.nama_divisi || '');
   return {
+    aktif: Boolean(row),
     superAdmin,
     anggota: superAdmin || (divisiPurchasing && ROLE_PURCHASING.includes(jabatan.toLowerCase())),
     admin: superAdmin || (divisiPurchasing && /admin/i.test(jabatan)),
     async boleh(menu, action) {
       if (superAdmin) return true;
       if (!this.anggota) return false;
-      return Boolean((await pool.query(IZIN_SQL, [userId, `purchasing_${menu}_${action}`])).rows[0]?.allowed);
+      return punyaIzin(pool, userId, `purchasing_${menu}_${action}`);
     }
   };
 }
@@ -139,7 +144,13 @@ export function jagaUserPurchasing(pool) {
       if (!(await akses.boleh('user_management', action))) {
         return res.status(403).json({ error: `Permission ditolak: purchasing_user_management_${action}` });
       }
-      const targetId = Number(req.path.split('/')[1]) || null;
+      const bagian = req.path.split('/').filter(Boolean);
+      if (req.method === 'POST' ? bagian.length : !/^\d{1,18}$/.test(bagian[0] || '')) {
+        return res.status(400).json({ error: 'Alamat user tidak valid.' });
+      }
+      const targetId = Number(bagian[0]) || null;
+      // Penanda bisa datang dari alamat saja; samakan agar pemeriksaan divisi dan role tetap berjalan.
+      if (req.method !== 'DELETE') req.body = { ...req.body, purchasing_only: true };
       if (targetId) {
         const target = (await pool.query(
           `SELECT u.jabatan_id, u.role, j.nama_jabatan, d.nama_divisi FROM users u

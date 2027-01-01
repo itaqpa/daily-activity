@@ -8,6 +8,7 @@ export default function usePurchasingPermissions(menu) {
     || ['admin', 'superadmin', 'super admin', 'super-admin'].includes(role);
   const allowed = (action) => isSuperAdmin || hasPermission(`purchasing_${menu}_${action}`);
   return {
+    isSuperAdmin,
     // Untuk memeriksa menu lain, mis. menyaring navigasi.
     canViewMenu: (key) => !key || isSuperAdmin || hasPermission(`purchasing_${key}_view`),
     canView: allowed('view'),

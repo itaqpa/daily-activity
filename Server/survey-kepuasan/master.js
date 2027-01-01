@@ -2,6 +2,7 @@ import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { EventEmitter } from 'node:events';
 import jwt from 'jsonwebtoken';
+import {JWT_SECRET} from '../utils/jwtSecret.js';
 import { Router } from 'express';
 import { randomBytes, randomUUID, randomInt, createHash } from 'node:crypto';
 
@@ -166,7 +167,7 @@ export function surveyRoutes(pool) {
   });
   // Realtime: kirim event saat data berubah. Auth lewat token query karena EventSource tak bisa kirim header.
   r.get('/stream',(req,res)=>{
-    try{jwt.verify(String(req.query.token||''),process.env.JWT_SECRET||'rahasia_negara_aqpa')}catch{return res.sendStatus(401)}
+    try{jwt.verify(String(req.query.token||''),JWT_SECRET)}catch{return res.sendStatus(401)}
     res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
     res.flushHeaders?.();
     res.write('retry: 5000\n\n');
