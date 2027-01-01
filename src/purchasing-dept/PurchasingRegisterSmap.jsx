@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, Plus, RefreshCw, Search, X } from 'lucide-react';
 import PurchasingLayout from './layout/PurchasingLayout';
 import { apiUrl } from '../api';
+import usePurchasingPermissions from './usePurchasingPermissions';
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -15,6 +16,7 @@ const formatTanggal = (value) => {
 const uploadedFiles = (value) => { try { const parsed = JSON.parse(value || '[]'); return Array.isArray(parsed) ? parsed : []; } catch { return value ? [{ name: value }] : []; } };
 
 export default function PurchasingRegisterSmap() {
+  const { canCreate, canEdit } = usePurchasingPermissions('register_smap');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -77,6 +79,7 @@ export default function PurchasingRegisterSmap() {
   const safePage = Math.min(page, totalPages);
 
   const handleSave = async () => {
+    if (!modalRow || (modalRow.id ? !canEdit : !canCreate)) return;
     if (!modalRow) return;
     setSaving(true);
     setError('');
@@ -121,6 +124,7 @@ export default function PurchasingRegisterSmap() {
             </button>
             <button
               type="button"
+              disabled={!canCreate}
               onClick={() => setModalRow({ tanggal: new Date().toISOString().slice(0, 10), nama_vendor: '', barang: '', qty: 0, foto_fkap: '', surat_fakp: '' })}
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
             >
@@ -179,6 +183,7 @@ export default function PurchasingRegisterSmap() {
                       <td className="px-3 py-2 text-center">
                         <button
                           type="button"
+                          disabled={!canEdit}
                           onClick={() => setModalRow({ ...row, tanggal: row.tanggal ? String(row.tanggal).slice(0, 10) : '' })}
                           className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600"
                         >
@@ -247,7 +252,7 @@ export default function PurchasingRegisterSmap() {
             </div>
             <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
               <button type="button" onClick={() => setModalRow(null)} className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
-              <button type="button" disabled={saving} onClick={handleSave} className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{saving ? 'Menyimpan...' : 'Simpan'}</button>
+              <button type="button" disabled={saving || (modalRow.id ? !canEdit : !canCreate)} onClick={handleSave} className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{saving ? 'Menyimpan...' : 'Simpan'}</button>
             </div>
           </div>
         </div>

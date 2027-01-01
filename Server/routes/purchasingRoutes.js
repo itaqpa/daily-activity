@@ -1,6 +1,7 @@
 import express from 'express';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { connect as connectNats, StringCodec } from 'nats';
+import { aksesPurchasing } from '../middleware/purchasingAccess.js';
 
 const purchasingMinio = new S3Client({
   region: 'us-east-1',
@@ -19,7 +20,17 @@ const AKURASI_API_KEY = process.env.AKURASI_API_KEY || 'Ym95Y29tcG9zaXRpb25leHBs
 // Item satu PO selalu berdekatan karena diurutkan per tanggal, jadi grouping
 // per halaman aman. Data ini hanya diambil saat SYNC, lalu disimpan ke DB.
 const AKURASI_PAGE_SIZE = 1000;
-const AKURASI_MAX_PAGES = 60;
+const SYNC_BATCH_SIZE = 500;
+// Sync parsial: PO beberapa hari terakhir + PO lama yang belum selesai.
+const SYNC_TERBARU_HARI = 60;
+const STATUS_BELUM_SELESAI = ['Menunggu', 'Mengantri', 'Diproses'];
+const NATS_KUMPUL_MS = 2000;
+const NATS_COBA_LAGI_MS = 5 * 60 * 1000;
+const NATS_SYNC_JEDA_MS = 5 * 60 * 1000;
+const NATS_MAKS_PO_PER_PESAN = 20;
+// Jadwal sync parsial otomatis dalam menit; isi 0 untuk mematikan.
+const SYNC_INTERVAL_ENV = Number(process.env.PURCHASING_SYNC_INTERVAL_MIN ?? 30);
+const SYNC_INTERVAL_MIN = Number.isFinite(SYNC_INTERVAL_ENV) && SYNC_INTERVAL_ENV >= 0 ? SYNC_INTERVAL_ENV : 30;
 const AKURASI_TIMEOUT_SEC = Number(process.env.AKURASI_API_TIMEOUT);
 const AKURASI_TIMEOUT_MS = (Number.isFinite(AKURASI_TIMEOUT_SEC) && AKURASI_TIMEOUT_SEC > 0 ? AKURASI_TIMEOUT_SEC : 30) * 1000;
 
@@ -225,21 +236,52 @@ function groupPerPo(rows) {
   return result;
 }
 
-// Ambil seluruh PO dari Akurasi (semua halaman baris item, lalu group per PO).
-async function fetchAllPoFromAkurasi() {
-  const allRows = [];
-  for (let page = 1; page <= AKURASI_MAX_PAGES; page += 1) {
-    const data = await fetchAkurasi('/pembelian', {
-      limit: AKURASI_PAGE_SIZE,
-      page,
-      sort_col: 'tgl_pembelian',
-      sort_dir: 'desc'
-    });
-    const batch = Array.isArray(data.data) ? data.data : [];
-    allRows.push(...batch);
-    if (batch.length < AKURASI_PAGE_SIZE) break;
+const tunggu = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchHalamanPembelian(page) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const data = await fetchAkurasi('/pembelian', {
+        limit: AKURASI_PAGE_SIZE,
+        page,
+        sort_col: 'tgl_pembelian',
+        sort_dir: 'desc'
+      });
+      if (!Array.isArray(data?.data)) throw new Error('Format data Akurasi tidak dikenali');
+      return data.data;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await tunggu(attempt * 1000);
+    }
   }
-  return groupPerPo(allRows);
+}
+
+// Ambil PO dari yang terbaru dan serahkan bertahap ke onPo, sehingga data ratusan
+// ribu baris tidak menumpuk di memori. `sejak` (YYYY-MM-DD) membatasi sync parsial.
+async function ambilPoBertahap({ sejak = null, onPo }) {
+  let sisa = [];
+  let ukuranHalaman = 0;
+  let halamanSebelumnya = '';
+  for (let page = 1; ; page += 1) {
+    const batch = await fetchHalamanPembelian(page);
+    if (batch.length) {
+      const isi = JSON.stringify(batch);
+      if (isi === halamanSebelumnya) throw new Error('Akurasi mengulang halaman yang sama; sync dihentikan agar data tidak terpotong');
+      halamanSebelumnya = isi;
+    }
+    if (page === 1) ukuranHalaman = batch.length;
+    const tglAkhir = batch.at(-1)?.tgl_pembelian || null;
+    const lewatBatas = Boolean(sejak && tglAkhir && String(tglAkhir).slice(0, 10) < sejak);
+    const selesai = batch.length === 0 || batch.length < ukuranHalaman || lewatBatas;
+
+    const rows = [...sisa, ...batch].filter((row) => !sejak || !row.tgl_pembelian || String(row.tgl_pembelian).slice(0, 10) >= sejak);
+    // Item satu PO bisa terpotong di batas halaman. Tahan tanggal terakhir sampai
+    // halaman berikutnya supaya nilai PO dihitung dari item yang lengkap.
+    sisa = selesai ? [] : rows.filter((row) => (row.tgl_pembelian || null) === tglAkhir);
+    const siap = selesai ? rows : rows.filter((row) => (row.tgl_pembelian || null) !== tglAkhir);
+    if (siap.length) await onPo(groupPerPo(siap));
+    if (selesai) return;
+  }
 }
 
 async function fetchPoFromAkurasi(noPo) {
@@ -248,19 +290,54 @@ async function fetchPoFromAkurasi(noPo) {
   return groupPerPo(rows);
 }
 
-function normalizeNatsPayload(payload) {
+// Pesan NATS hanya dipakai sebagai pemberitahuan nomor PO yang berubah. Isi PO tetap
+// diambil dari Akurasi, karena pesan bisa berisi sebagian kolom/item saja.
+function bacaPesanNats(payload) {
   const body = payload?.data ?? payload?.payload ?? payload?.po ?? payload?.purchase_order ?? payload;
-  const rows = Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : null;
-  if (rows && rows.length && (rows[0]?.no_pembelian || rows[0]?.no_po)) {
-    return rows[0]?.no_pembelian ? groupPerPo(rows) : rows;
-  }
-  if (body?.no_pembelian) return groupPerPo([body]);
-  if (body?.no_po) return [body];
-  const noPo = body?.no_pembelian || body?.no_po || body?.purchase_order_no || body?.po_number || body?.nomor_po || body?.no;
-  return noPo ? { noPo: String(noPo) } : null;
+  const daftar = Array.isArray(body) ? body : Array.isArray(body?.items) && !body.no_pembelian && !body.no_po ? body.items : [body];
+  const perPo = new Map();
+  daftar.forEach((row) => {
+    const noPo = typeof row === 'string'
+      ? row
+      : row?.no_pembelian || row?.no_po || row?.purchase_order_no || row?.po_number || row?.nomor_po || row?.no;
+    const kunci = String(noPo || '').trim().toUpperCase();
+    if (!kunci) return;
+    if (!perPo.has(kunci)) perPo.set(kunci, []);
+    if (row && typeof row === 'object') perPo.get(kunci).push(row);
+  });
+  return perPo;
 }
 
-async function simpanKeDatabase(pool, poList) {
+// Data sementara saat Akurasi tidak bisa dihubungi; hanya bila pesannya cukup lengkap.
+function poCadanganDariPesan(rows) {
+  const lengkap = rows.length > 0 && rows.every((row) => row.no_pembelian && row.tgl_pembelian && row.nama_pemasok
+    && row.purchaser && row.nilai_po !== undefined && row.nilai_po !== null);
+  return lengkap ? groupPerPo(rows) : null;
+}
+
+// Berubah setiap ada PO yang benar-benar berubah; dipakai browser untuk tahu kapan
+// perlu memuat ulang tabel tanpa meminta data PO terus-menerus.
+const versiAwal = Date.now().toString(36);
+let versiUrut = 0;
+
+// Simpan per batch agar lock singkat dan batch yang berhasil tidak hilang saat
+// batch berikutnya gagal. Antrean mencegah sync dan NATS saling deadlock.
+let antreanSimpan = Promise.resolve();
+function simpanKeDatabase(pool, poList) {
+  const tugas = antreanSimpan.then(async () => {
+    const total = { changed: 0, unchanged: 0, fail: 0 };
+    for (let i = 0; i < poList.length; i += SYNC_BATCH_SIZE) {
+      const hasil = await simpanBatch(pool, poList.slice(i, i + SYNC_BATCH_SIZE));
+      Object.keys(total).forEach((key) => { total[key] += hasil[key]; });
+      if (hasil.changed) versiUrut += 1;
+    }
+    return total;
+  });
+  antreanSimpan = tugas.catch(() => {});
+  return tugas;
+}
+
+async function simpanBatch(pool, poList) {
   const client = await pool.connect();
   const vendorIdCache = new Map();
   let changed = 0;
@@ -353,17 +430,8 @@ async function simpanKeDatabase(pool, poList) {
       }
     }
 
-    await client.query(
-      `UPDATE purchasing_po_sync SET
-         last_sync_at = CURRENT_TIMESTAMP,
-         last_sync_status = 'success',
-         last_sync_message = $1,
-         total_po = $2
-       WHERE id = 1`,
-      [`Sync selesai: ${changed} PO ditambahkan/diperbarui, ${unchanged} tidak berubah${fail ? `, ${fail} gagal` : ''}`, poList.length]
-    );
-
     await client.query('COMMIT');
+    return { changed, unchanged, fail };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -372,11 +440,23 @@ async function simpanKeDatabase(pool, poList) {
   }
 }
 
+async function catatSyncSukses(pool, message) {
+  await pool.query(
+    `UPDATE purchasing_po_sync SET
+       last_sync_at = CURRENT_TIMESTAMP,
+       last_sync_status = 'success',
+       last_sync_message = $1,
+       total_po = (SELECT COUNT(*) FROM purchasing_po)
+     WHERE id = 1`,
+    [message]
+  );
+}
+
+// last_sync_at sengaja tidak diubah: kolom itu berarti waktu sync terakhir yang BERHASIL.
 async function catatSyncGagal(pool, message) {
   try {
     await pool.query(
       `UPDATE purchasing_po_sync SET
-         last_sync_at = CURRENT_TIMESTAMP,
          last_sync_status = 'failed',
          last_sync_message = $1
        WHERE id = 1`,
@@ -386,6 +466,27 @@ async function catatSyncGagal(pool, message) {
     // abaikan: kegagalan mencatat status tidak boleh menutupi error utama
   }
 }
+
+// Akurasi mengirim PO semua divisi (FAT, GA, MR, Purchasing) tanpa penanda divisi.
+// PO milik Purchasing AQPA = nomor berawalan AI- dan purchaser-nya aktif di Master
+// Purchaser. Semua tampilan/laporan wajib membaca dari sini; purchasing_po mentah
+// hanya untuk sinkronisasi dan pemetaan alias.
+const PO_AQPA = `(
+  SELECT r.no_po, r.tgl_po, r.periode, r.kode, r.nama_pemasok, r.vendor_id,
+         m.nama AS purchaser, r.purchaser AS purchaser_asli,
+         r.tgl_perkiraan, r.tgl_bpb, r.limit_hari, r.status_r, r.status, r.mata_uang,
+         r.revisi, r.jumlah_pesanan, r.top, r.deskripsi_pajak, r.no_so, r.no_pr, r.synced_at
+    FROM purchasing_po r
+    -- Alias dicocokkan sekali per nama unik, bukan per PO (regex per baris sangat lambat).
+    JOIN (
+      SELECT teks.purchaser AS teks_po, pp.nama
+        FROM (SELECT DISTINCT purchaser FROM purchasing_po WHERE purchaser IS NOT NULL) teks
+        JOIN purchasing_purchaser_aliases pa
+          ON LOWER(REGEXP_REPLACE(TRIM(pa.alias), '\\s+', ' ', 'g')) = LOWER(REGEXP_REPLACE(TRIM(teks.purchaser), '\\s+', ' ', 'g'))
+        JOIN purchasing_purchasers pp ON pp.id = pa.purchaser_id AND pp.is_active = TRUE
+    ) m ON m.teks_po = r.purchaser
+   WHERE r.no_po LIKE 'AI-%'
+)`;
 
 export default function purchasingRoutes(pool) {
   const router = express.Router();
@@ -397,29 +498,44 @@ export default function purchasingRoutes(pool) {
   };
 
   // Permission granular Purchasing: view pada GET, aksi sesuai method/endpoint.
+  const MENU_PER_ROUTE = {
+    po: 'data_po', sync: 'data_po', 'sync-status': 'data_po', 'document-po': 'document_po',
+    'seleksi-vendor': 'seleksi_vendor', 'klaim-vendor': 'klaim_vendor', vendors: 'vendor_directory',
+    'kunjungan-vendor': 'kunjungan_vendor', 'register-smap': 'register_smap', 'register-sml': 'register_sml',
+    'rencana-evaluasi': 'rencana_evaluasi', 'laporan-bulanan': 'laporan_bulanan', overview: 'overview',
+    purchasers: 'master_purchaser'
+  };
   router.use(async (req, res, next) => {
-    if (!req.user?.id) return res.status(401).json({ error: 'Sesi login diperlukan.' });
-    const actor = await pool.query(`SELECT u.jabatan_id, d.nama_divisi, j.nama_jabatan, u.role FROM users u LEFT JOIN divisis d ON d.id = u.divisi_id LEFT JOIN jabatans j ON j.id = u.jabatan_id WHERE u.id = $1`, [req.user.id]);
-    const actorRow = actor.rows[0];
-    const actorRole = String(actorRow?.role || '').trim().toLowerCase();
-    const isSuperAdmin = Number(actorRow?.jabatan_id) === 1 || /super\s*admin/i.test(actorRow?.nama_jabatan || '') || ['admin', 'superadmin', 'super admin', 'super-admin'].includes(actorRole);
-    const allowedDivision = /purchasing/i.test(actorRow?.nama_divisi || '');
-    const allowedRole = /^(staff|admin staff|spv|leader|manager)$/i.test(actorRow?.nama_jabatan || '');
-    if (!isSuperAdmin && (!allowedDivision || !allowedRole)) return res.status(403).json({ error: 'Modul Purchasing hanya dapat diakses oleh role Purchasing.' });
-    if (isSuperAdmin) return next();
-    const path = req.path;
-    let menu = path.startsWith('/po') ? 'data_po' : path.startsWith('/document-po') ? 'document_po' : path.startsWith('/seleksi-vendor') ? 'seleksi_vendor' : path.startsWith('/klaim-vendor') ? 'klaim_vendor' : path.startsWith('/vendors') ? 'vendor_directory' : path.startsWith('/kunjungan-vendor') ? 'kunjungan_vendor' : path.startsWith('/register-smap') ? 'register_smap' : path.startsWith('/register-sml') ? 'register_sml' : path.startsWith('/rencana-evaluasi') ? 'rencana_evaluasi' : path.startsWith('/laporan-bulanan') ? 'laporan_bulanan' : path.startsWith('/overview') ? 'overview' : path.startsWith('/attachments') ? 'vendor_directory' : null;
-    if (!menu) return next();
-    let action = 'view';
-    if (req.method === 'POST') action = path === '/sync' ? 'sync' : 'create';
-    if (req.method === 'PATCH' || req.method === 'PUT') {
-      action = (menu === 'document_po' && req.body?.checklist_only === true) ? 'checklist' : 'edit';
+    try {
+      if (!req.user?.id) return res.status(401).json({ error: 'Sesi login diperlukan.' });
+      const akses = await aksesPurchasing(pool, req.user.id);
+      if (!akses.anggota) return res.status(403).json({ error: 'Modul Purchasing hanya dapat diakses oleh role Purchasing.' });
+      if (akses.superAdmin) return next();
+
+      const [bagian, sub] = req.path.split('/').filter(Boolean);
+      let menu = MENU_PER_ROUTE[bagian];
+      let action = { GET: 'view', HEAD: 'view', POST: 'create', PUT: 'edit', PATCH: 'edit', DELETE: 'delete' }[req.method];
+      if (bagian === 'sync' && req.method === 'POST') action = 'sync';
+      if (bagian === 'document-po' && req.method === 'PATCH' && req.body?.checklist_only === true) action = 'checklist';
+      if (bagian === 'attachments') {
+        // Lampiran mengikuti izin menu pemiliknya, mis. klaim-vendor -> klaim_vendor.
+        let modul = req.method === 'GET' ? req.query.module : req.body?.module;
+        if (req.method === 'DELETE') {
+          modul = (await pool.query('SELECT module FROM purchasing_file_attachments WHERE id = $1', [Number(sub) || 0])).rows[0]?.module;
+          if (!modul) return res.status(404).json({ error: 'Attachment tidak ditemukan.' });
+        }
+        menu = MENU_PER_ROUTE[String(modul || '')];
+        if (!menu) return res.status(400).json({ error: 'Modul lampiran tidak valid.' });
+        // Menambah lampiran pada data lama adalah bagian dari mengedit data itu.
+        if (req.method === 'POST' && (await akses.boleh(menu, 'edit'))) return next();
+      }
+      if (!menu || !action) return res.status(404).json({ error: 'Endpoint Purchasing tidak ditemukan.' });
+      if (!(await akses.boleh(menu, action))) return res.status(403).json({ error: `Permission ditolak: purchasing_${menu}_${action}` });
+      return next();
+    } catch (error) {
+      console.error('[purchasing] Gagal memeriksa izin:', error.message);
+      return res.status(500).json({ error: 'Gagal memeriksa hak akses Purchasing.' });
     }
-    if (req.method === 'DELETE') action = 'delete';
-    const permission = `purchasing_${menu}_${action}`;
-    const result = await pool.query(`SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM jabatans j WHERE j.id = u.jabatan_id AND LOWER(j.nama_jabatan) LIKE '%super admin%'))) OR EXISTS (SELECT 1 FROM permissions p WHERE p.nama_permission = $2 AND (EXISTS (SELECT 1 FROM user_permissions up WHERE up.user_id = $1 AND up.permission_id = p.id) OR EXISTS (SELECT 1 FROM users u JOIN divisi_permissions dp ON dp.divisi_id = u.divisi_id WHERE u.id = $1 AND dp.permission_id = p.id) OR EXISTS (SELECT 1 FROM users u JOIN jabatan_permissions jp ON jp.jabatan_id = u.jabatan_id WHERE u.id = $1 AND jp.permission_id = p.id))) AS allowed`, [req.user.id, permission]);
-    if (!result.rows[0]?.allowed) return res.status(403).json({ error: `Permission ditolak: ${permission}` });
-    next();
   });
 
   // Master purchaser: nama dari Akurasi dipetakan ke akun aplikasi opsional.
@@ -549,7 +665,6 @@ export default function purchasingRoutes(pool) {
   router.get('/po', async (req, res) => {
     try {
       const { search, status, status_r: statusR } = req.query;
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const allowedSortColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok', 'purchaser',
@@ -564,12 +679,6 @@ export default function purchasingRoutes(pool) {
 
       const where = [];
       const values = [];
-      const purchaserJoin = `JOIN LATERAL (
-        SELECT pp.id, pp.nama FROM purchasing_purchaser_aliases pa
-        JOIN purchasing_purchasers pp ON pp.id = pa.purchaser_id AND pp.is_active = TRUE
-        WHERE LOWER(REGEXP_REPLACE(TRIM(pa.alias), '\\s+', ' ', 'g')) = LOWER(REGEXP_REPLACE(TRIM(purchasing_po.purchaser), '\\s+', ' ', 'g'))
-        ORDER BY pp.id LIMIT 1
-      ) matched_purchaser ON TRUE`;
       const filterColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok', 'purchaser',
         'tgl_perkiraan', 'tgl_bpb', 'limit_hari', 'status_r', 'status',
@@ -578,7 +687,7 @@ export default function purchasingRoutes(pool) {
       if (search && search.trim()) {
         values.push(`%${search.trim()}%`);
         const i = values.length;
-        where.push(`(no_po ILIKE $${i} OR nama_pemasok ILIKE $${i} OR kode ILIKE $${i} OR purchaser ILIKE $${i} OR no_so ILIKE $${i} OR no_pr ILIKE $${i})`);
+        where.push(`(no_po ILIKE $${i} OR nama_pemasok ILIKE $${i} OR kode ILIKE $${i} OR purchaser_asli ILIKE $${i} OR no_so ILIKE $${i} OR no_pr ILIKE $${i})`);
       }
       if (status) {
         values.push(status);
@@ -594,9 +703,7 @@ export default function purchasingRoutes(pool) {
           Object.entries(filters).forEach(([column, selected]) => {
             if (!filterColumns.has(column) || !Array.isArray(selected) || !selected.length) return;
             values.push(selected);
-            where.push(column === 'purchaser'
-              ? `matched_purchaser.nama = ANY($${values.length})`
-              : `CAST("${column}" AS TEXT) = ANY($${values.length})`);
+            where.push(`CAST("${column}" AS TEXT) = ANY($${values.length})`);
           });
         } catch {
           return res.status(400).json({ error: 'Format filter tidak valid.' });
@@ -604,14 +711,14 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      const countResult = await pool.query(`SELECT COUNT(*)::int AS total FROM purchasing_po ${purchaserJoin} ${whereSql}`, values);
+      const countResult = await pool.query(`SELECT COUNT(*)::int AS total FROM ${PO_AQPA} po ${whereSql}`, values);
       const total = countResult.rows[0]?.total || 0;
 
       const dataResult = await pool.query(
-        `SELECT no_po, tgl_po, periode, kode, nama_pemasok, matched_purchaser.nama AS purchaser, tgl_perkiraan,
+        `SELECT no_po, tgl_po, periode, kode, nama_pemasok, purchaser, tgl_perkiraan,
                 tgl_bpb, limit_hari, status_r, status, mata_uang, revisi, jumlah_pesanan,
                 top, deskripsi_pajak, no_so, no_pr, synced_at
-           FROM purchasing_po ${purchaserJoin}
+           FROM ${PO_AQPA} po
            ${whereSql}
           ORDER BY "${sortBy}" ${sortDir} NULLS LAST, no_po DESC
           LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
@@ -672,7 +779,7 @@ export default function purchasingRoutes(pool) {
     try {
       const result = column === 'purchaser'
         ? await pool.query('SELECT nama AS value FROM purchasing_purchasers WHERE is_active = TRUE ORDER BY nama')
-        : await pool.query(`SELECT DISTINCT CAST("${column}" AS TEXT) AS value FROM purchasing_po WHERE "${column}" IS NOT NULL AND TRIM(CAST("${column}" AS TEXT)) <> '' ORDER BY value`);
+        : await pool.query(`SELECT DISTINCT CAST("${column}" AS TEXT) AS value FROM ${PO_AQPA} po WHERE "${column}" IS NOT NULL AND TRIM(CAST("${column}" AS TEXT)) <> '' ORDER BY value`);
       res.json({ data: result.rows.map((row) => row.value) });
     } catch (error) {
       res.status(500).json({ error: `Gagal memuat nilai filter: ${error.message}` });
@@ -680,68 +787,140 @@ export default function purchasingRoutes(pool) {
   });
 
   let syncInProgress = false;
-  let natsQueue = Promise.resolve();
-  const natsStatus = { connected: false, last_message_at: null, last_error: null };
+  const natsStatus = { connected: false, last_message_at: null, last_error: null, antrean: 0 };
 
-  const processNatsMessage = async (message) => {
-    const codec = StringCodec();
-    let payload;
-    try { payload = JSON.parse(codec.decode(message.data)); }
-    catch (error) { throw new Error(`Payload NATS bukan JSON valid: ${error.message}`); }
-    const normalized = normalizeNatsPayload(payload);
-    if (!normalized) throw new Error('Payload NATS tidak memiliki data atau nomor PO yang dikenali');
-    let poList;
-    if (typeof normalized.noPo === 'string') {
-      let lastError;
-      for (let attempt = 1; attempt <= 4; attempt += 1) {
+  // Sync parsial yang dipicu kejadian (NATS tersambung lagi / pesan massal), paling
+  // sering sekali per 5 menit supaya koneksi yang naik-turun tidak membebani Akurasi.
+  let syncKejadianTerakhir = 0;
+  let syncKejadianTimer = null;
+  const mintaSyncSusulan = () => {
+    if (syncKejadianTimer) return;
+    const jeda = Math.max(0, syncKejadianTerakhir + NATS_SYNC_JEDA_MS - Date.now());
+    syncKejadianTimer = setTimeout(() => {
+      syncKejadianTimer = null;
+      syncKejadianTerakhir = Date.now();
+      if (!mulaiSync('terbaru')) mintaSyncSusulan();
+    }, jeda);
+    syncKejadianTimer.unref();
+  };
+
+  // PO dari NATS dikumpulkan sebentar agar pesan beruntun untuk PO yang sama cukup
+  // satu kali ke Akurasi, dan tetap di antrean bila Akurasi sedang error.
+  const antreanNats = new Map();
+  let prosesNatsAktif = false;
+  let prosesNatsTimer = null;
+  const jadwalkanNats = (jeda) => {
+    clearTimeout(prosesNatsTimer);
+    prosesNatsTimer = setTimeout(prosesAntreanNats, jeda);
+    prosesNatsTimer.unref();
+  };
+  async function prosesAntreanNats() {
+    if (prosesNatsAktif) return;
+    prosesNatsAktif = true;
+    let cobaLagi = false;
+    try {
+      for (const noPo of [...antreanNats.keys()]) {
+        const tugas = antreanNats.get(noPo);
+        antreanNats.delete(noPo);
         try {
-          poList = await fetchPoFromAkurasi(normalized.noPo);
-          if (poList.length) break;
-          lastError = new Error(`Detail PO ${normalized.noPo} tidak ditemukan`);
-        } catch (error) { lastError = error; }
-        if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+          const poList = (await fetchPoFromAkurasi(noPo)).filter((po) => po.no_po === noPo);
+          if (!poList.length) throw new Error(`Akurasi API 404: ${noPo} tidak ditemukan`);
+          const hasil = await simpanKeDatabase(pool, poList);
+          if (hasil.fail) console.error('[purchasing] PO dari NATS ditolak database:', noPo);
+          natsStatus.last_error = null;
+        } catch (error) {
+          natsStatus.last_error = error.message;
+          const tidakAda = /^Akurasi API 404\b/.test(error.message);
+          // PO baru kadang belum terbaca di API; setelah 5 kali dianggap memang tidak ada.
+          if (tidakAda && tugas.percobaan >= 4) {
+            console.error('[purchasing] PO dari NATS dilepas:', error.message);
+            continue;
+          }
+          cobaLagi = true;
+          const cadangan = tidakAda ? null : poCadanganDariPesan(tugas.rows);
+          if (cadangan) {
+            await simpanKeDatabase(pool, cadangan)
+              .catch((gagal) => console.error('[purchasing] Gagal menyimpan data sementara:', noPo, '|', gagal.message));
+          }
+          // Pesan yang lebih baru untuk PO ini bisa sudah masuk; jangan ditimpa.
+          if (!antreanNats.has(noPo)) antreanNats.set(noPo, { rows: cadangan ? [] : tugas.rows, percobaan: tugas.percobaan + 1 });
+          // Tanpa cadangan, percuma meneruskan ke PO lain saat Akurasi sedang error.
+          if (!tidakAda && !cadangan) break;
+        }
       }
-      if (!poList?.length) throw lastError || new Error(`Detail PO ${normalized.noPo} tidak ditemukan`);
-    } else {
-      poList = normalized;
+    } finally {
+      prosesNatsAktif = false;
+      natsStatus.antrean = antreanNats.size;
+      if (antreanNats.size) jadwalkanNats(cobaLagi ? NATS_COBA_LAGI_MS : NATS_KUMPUL_MS);
     }
-    await simpanKeDatabase(pool, poList);
+  }
+
+  let formatNatsTercatat = false;
+  const terimaPesanNats = (message) => {
+    const payload = JSON.parse(StringCodec().decode(message.data));
+    const perPo = bacaPesanNats(payload);
+    if (!formatNatsTercatat) {
+      formatNatsTercatat = true;
+      const contoh = [...perPo.values()][0]?.[0];
+      console.log(`[purchasing] Format pesan NATS: ${perPo.size} PO, kolom: ${contoh ? Object.keys(contoh).join(', ') : '(hanya nomor)'}`);
+    }
+    if (!perPo.size) throw new Error('Pesan NATS tidak memiliki nomor PO yang dikenali');
     natsStatus.last_message_at = new Date().toISOString();
+    const aqpa = [...perPo].filter(([noPo]) => noPo.startsWith('AI-'));
+    if (!aqpa.length) return;
+    if (aqpa.length > NATS_MAKS_PO_PER_PESAN) {
+      mintaSyncSusulan();
+      return;
+    }
+    aqpa.forEach(([noPo, rows]) => antreanNats.set(noPo, { rows, percobaan: 0 }));
+    natsStatus.antrean = antreanNats.size;
+    jadwalkanNats(NATS_KUMPUL_MS);
+  };
+
+  const natsTersambung = () => {
+    natsStatus.connected = true;
     natsStatus.last_error = null;
-    console.log(`[purchasing] NATS memproses ${poList.length} PO`);
+    console.log('[purchasing] NATS terhubung');
+    // NATS tidak menyimpan pesan selama terputus, jadi susul lewat sync parsial.
+    mintaSyncSusulan();
+    if (antreanNats.size) jadwalkanNats(NATS_KUMPUL_MS);
+  };
+  const natsTerputus = (alasan) => {
+    // Catat sekali saja: di luar jaringan kantor kondisi ini normal dan berlangsung lama.
+    if (natsStatus.connected || natsStatus.last_error !== alasan) console.warn('[purchasing] NATS tidak terhubung:', alasan);
+    natsStatus.connected = false;
+    natsStatus.last_error = alasan;
   };
 
   if (process.env.NATS_URL && process.env.NATS_PURCHASE_ORDER_LIST_SUBJECT) {
     (async function listenNats() {
-      const codec = StringCodec();
+      let jeda = 5000;
       while (true) {
         try {
-          const nc = await connectNats({ servers: process.env.NATS_URL, maxReconnectAttempts: -1, reconnectTimeWait: 3000 });
-          natsStatus.connected = true;
-          natsStatus.last_error = null;
-          console.log(`[purchasing] Terhubung ke NATS ${process.env.NATS_URL}; subject ${process.env.NATS_PURCHASE_ORDER_LIST_SUBJECT}`);
+          const nc = await connectNats({ servers: process.env.NATS_URL, maxReconnectAttempts: -1, reconnectTimeWait: 5000, timeout: 10000 });
+          jeda = 5000;
+          const subscription = nc.subscribe(process.env.NATS_PURCHASE_ORDER_LIST_SUBJECT);
+          natsTersambung();
           (async () => {
             for await (const status of nc.status()) {
-              if (status.type === 'disconnect' || status.type === 'reconnecting') natsStatus.connected = false;
-              if (status.type === 'reconnect') natsStatus.connected = true;
-              console.warn(`[purchasing] NATS ${status.type}`);
+              if (status.type === 'disconnect') natsTerputus('Koneksi ke server NATS terputus');
+              if (status.type === 'reconnect') natsTersambung();
             }
-          })().catch((error) => { natsStatus.connected = false; natsStatus.last_error = error.message; });
-          const subscription = nc.subscribe(process.env.NATS_PURCHASE_ORDER_LIST_SUBJECT);
+          })().catch((error) => natsTerputus(error.message));
           for await (const message of subscription) {
-            natsQueue = natsQueue.then(() => processNatsMessage(message)).catch((error) => {
+            try { terimaPesanNats(message); }
+            catch (error) {
               natsStatus.last_error = error.message;
-              console.error('[purchasing] Gagal memproses event NATS:', error.message);
-            });
+              console.error('[purchasing] Pesan NATS diabaikan:', error.message);
+            }
           }
-          natsStatus.connected = false;
-          await nc.closed();
+          natsTerputus('Langganan NATS berakhir');
+          await nc.close();
         } catch (error) {
-          natsStatus.connected = false;
-          natsStatus.last_error = error.message;
-          console.error('[purchasing] Koneksi NATS gagal; mencoba kembali:', error.message);
-          await new Promise((resolve) => setTimeout(resolve, 5000));
+          natsTerputus(error.message);
         }
+        await tunggu(jeda);
+        jeda = Math.min(jeda * 2, 60000);
       }
     })();
   } else {
@@ -756,11 +935,12 @@ export default function purchasingRoutes(pool) {
       );
       const row = result.rows[0] || {};
       res.json({
-        running: syncInProgress || row.last_sync_status === 'running',
+        running: syncInProgress,
         last_sync_at: row.last_sync_at || null,
         last_sync_status: row.last_sync_status || null,
         last_sync_message: row.last_sync_message || null,
         total_po: row.total_po || 0,
+        versi_data: `${versiAwal}-${versiUrut}`,
         nats: natsStatus
       });
     } catch (error) {
@@ -768,45 +948,110 @@ export default function purchasingRoutes(pool) {
     }
   });
 
-  // POST /api/purchasing/sync — jalankan di latar belakang agar tidak terkena timeout proxy (524)
-  router.post('/sync', async (req, res) => {
-    if (syncInProgress) {
-      return res.status(202).json({
-        success: true,
-        running: true,
-        message: 'Sinkronisasi PO dari Akurasi sedang berjalan di latar belakang.'
-      });
-    }
-
-    syncInProgress = true;
+  const jalankanSync = async (mode) => {
+    const total = { changed: 0, unchanged: 0, fail: 0 };
+    const simpan = async (poList) => {
+      const hasil = await simpanKeDatabase(pool, poList);
+      Object.keys(total).forEach((key) => { total[key] += hasil[key]; });
+    };
     try {
       await pool.query(
-        `UPDATE purchasing_po_sync SET
-           last_sync_status = 'running',
-           last_sync_message = 'Sedang menyinkronkan PO dari Akurasi...'
-         WHERE id = 1`
+        `UPDATE purchasing_po_sync SET last_sync_status = 'running', last_sync_message = $1 WHERE id = 1`,
+        [mode === 'semua' ? 'Sedang menyinkronkan semua PO...' : 'Sedang menyinkronkan PO terbaru...']
       );
-    } catch {
-      // Abaikan jika gagal update status awal
-    }
+      const sejak = mode === 'semua'
+        ? null
+        : new Date(Date.now() - SYNC_TERBARU_HARI * 86400000).toISOString().slice(0, 10);
+      await ambilPoBertahap({ sejak, onPo: simpan });
 
-    res.status(202).json({
+      let gagalDiambil = 0;
+      let tidakDitemukan = 0;
+      if (sejak) {
+        // PO lama yang belum selesai masih bisa berubah, jadi diambil satu per satu.
+        const lama = await pool.query(
+          `SELECT no_po FROM ${PO_AQPA} po WHERE status = ANY($1) AND (tgl_po < $2::date OR tgl_po IS NULL) ORDER BY no_po`,
+          [STATUS_BELUM_SELESAI, sejak]
+        );
+        const antrean = lama.rows.map((row) => row.no_po);
+        await Promise.all(Array.from({ length: 4 }, async () => {
+          while (antrean.length) {
+            const noPo = antrean.shift();
+            try {
+              const poList = (await fetchPoFromAkurasi(noPo)).filter((po) => po.no_po === noPo);
+              if (poList.length) await simpan(poList);
+              else tidakDitemukan += 1;
+            } catch (error) {
+              // PO yang sudah dihapus di Akurasi bukan kegagalan sync.
+              if (/^Akurasi API 404\b/.test(error.message)) {
+                tidakDitemukan += 1;
+                continue;
+              }
+              gagalDiambil += 1;
+              // Akurasi sedang bermasalah: jangan habiskan waktu menunggu sisanya.
+              if (gagalDiambil >= 10) antrean.length = 0;
+              console.error('[purchasing] Gagal memperbarui PO lama:', noPo, '|', error.message);
+            }
+          }
+        }));
+      }
+
+      const label = mode === 'semua' ? 'Sync semua' : 'Sync terbaru';
+      const gagal = total.fail + gagalDiambil;
+      const pesan = `${label}: ${total.changed} PO ditambahkan/diperbarui, ${total.unchanged} tidak berubah${tidakDitemukan ? `, ${tidakDitemukan} tidak ditemukan di Akurasi` : ''}${gagal ? `, ${gagal} gagal` : ''}`;
+      if (gagal) await catatSyncGagal(pool, pesan);
+      else await catatSyncSukses(pool, pesan);
+    } catch (error) {
+      console.error('[purchasing] Gagal sync:', error.message);
+      await catatSyncGagal(pool, error.message);
+    } finally {
+      syncInProgress = false;
+    }
+  };
+
+  const mulaiSync = (mode) => {
+    if (syncInProgress) return false;
+    syncInProgress = true;
+    jalankanSync(mode);
+    return true;
+  };
+
+  if (SYNC_INTERVAL_MIN > 0) {
+    setInterval(() => mulaiSync('terbaru'), SYNC_INTERVAL_MIN * 60 * 1000).unref();
+  }
+
+  // POST /api/purchasing/sync — latar belakang agar tidak terkena timeout proxy (524).
+  // mode: 'terbaru' (parsial) atau 'semua'.
+  router.post('/sync', (req, res) => {
+    const mode = req.body?.mode ?? 'semua';
+    if (!['terbaru', 'semua'].includes(mode)) return res.status(400).json({ error: 'Mode sync tidak valid.' });
+    const dimulai = mulaiSync(mode);
+    return res.status(202).json({
       success: true,
       running: true,
-      message: 'Sinkronisasi PO dari Akurasi dimulai di latar belakang.'
+      message: dimulai ? 'Sinkronisasi PO dimulai di latar belakang.' : 'Sinkronisasi PO lain sedang berjalan.'
     });
+  });
 
-    (async () => {
-      try {
-        const poList = await fetchAllPoFromAkurasi();
-        await simpanKeDatabase(pool, poList);
-      } catch (error) {
-        console.error('[purchasing] Gagal sync:', error.message);
-        await catatSyncGagal(pool, error.message);
-      } finally {
-        syncInProgress = false;
-      }
-    })();
+  // POST /api/purchasing/sync/po/:noPo — perbarui satu PO
+  router.post('/sync/po/:noPo', async (req, res) => {
+    const noPo = String(req.params.noPo || '').trim().toUpperCase();
+    if (!/^AI-[A-Z0-9-]+$/.test(noPo)) return res.status(400).json({ error: 'Nomor PO harus berawalan AI-.' });
+    let poList;
+    try {
+      poList = (await fetchPoFromAkurasi(noPo)).filter((po) => po.no_po === noPo);
+    } catch (error) {
+      console.error('[purchasing] Gagal mengambil PO:', noPo, '|', error.message);
+      return res.status(502).json({ error: `Gagal mengambil ${noPo} dari Akurasi: ${error.message}` });
+    }
+    if (!poList.length) return res.status(404).json({ error: `${noPo} tidak ditemukan di Akurasi.` });
+    try {
+      const hasil = await simpanKeDatabase(pool, poList);
+      if (hasil.fail) throw new Error('data PO ditolak database');
+      const tampil = await pool.query(`SELECT 1 FROM ${PO_AQPA} po WHERE no_po = $1`, [noPo]);
+      return res.json({ no_po: noPo, berubah: hasil.changed > 0, tampil: tampil.rows.length > 0, purchaser: poList[0].purchaser });
+    } catch (error) {
+      return res.status(500).json({ error: `Gagal menyimpan ${noPo}: ${error.message}` });
+    }
   });
 
   // GET /api/purchasing/po/:noPo — detail satu PO dari Akurasi (semua item)
@@ -826,7 +1071,6 @@ export default function purchasingRoutes(pool) {
       const { search, status_doc: statusDoc, periode } = req.query;
       const minNominal = Number(req.query.min_nominal);
       const maxNominal = Number(req.query.max_nominal);
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const allowedDocumentSortColumns = new Set([
         'tgl_po', 'periode', 'no_po', 'kode', 'nama_pemasok',
@@ -849,7 +1093,7 @@ export default function purchasingRoutes(pool) {
       if (search && search.trim()) {
         values.push(`%${search.trim()}%`);
         const i = values.length;
-        where.push(`(p.no_po ILIKE $${i} OR p.nama_pemasok ILIKE $${i} OR p.kode ILIKE $${i} OR p.purchaser ILIKE $${i} OR COALESCE(d.keterangan, '') ILIKE $${i})`);
+        where.push(`(p.no_po ILIKE $${i} OR p.nama_pemasok ILIKE $${i} OR p.kode ILIKE $${i} OR p.purchaser_asli ILIKE $${i} OR COALESCE(d.keterangan, '') ILIKE $${i})`);
       }
       if (statusDoc) {
         values.push(statusDoc);
@@ -893,7 +1137,7 @@ export default function purchasingRoutes(pool) {
 
       const countResult = await pool.query(
         `SELECT COUNT(*)::int AS total
-           FROM purchasing_po p
+           FROM ${PO_AQPA} p
            LEFT JOIN purchasing_document_po d ON d.no_po = p.no_po
            ${whereSql}`,
         values
@@ -909,6 +1153,7 @@ export default function purchasingRoutes(pool) {
                 p.jumlah_pesanan,
                 p.purchaser,
                 p.tgl_bpb,
+                v.tgl_mulai_countdown_dokumen,
                 p.status AS status_po,
                 p.status_r AS status_r_po,
                 COALESCE(d.bpb, false) AS bpb,
@@ -921,8 +1166,9 @@ export default function purchasingRoutes(pool) {
                 d.tgl_finish,
                 COALESCE(d.keterangan, '') AS keterangan,
                 d.updated_at
-           FROM purchasing_po p
+           FROM ${PO_AQPA} p
            LEFT JOIN purchasing_document_po d ON d.no_po = p.no_po
+           LEFT JOIN purchasing_vendors v ON v.id = p.vendor_id
            ${whereSql}
           ORDER BY "${documentSortBy}" ${documentSortDir} NULLS LAST, p.no_po DESC
           LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
@@ -964,7 +1210,7 @@ export default function purchasingRoutes(pool) {
     try {
       const result = await pool.query(`
         SELECT DISTINCT CAST(${expression} AS TEXT) AS value
-        FROM purchasing_po p
+        FROM ${PO_AQPA} p
         LEFT JOIN purchasing_document_po d ON d.no_po = p.no_po
         WHERE ${expression} IS NOT NULL
           AND TRIM(CAST(${expression} AS TEXT)) <> ''
@@ -980,7 +1226,7 @@ export default function purchasingRoutes(pool) {
   router.patch('/document-po/:noPo', async (req, res) => {
     try {
       const { noPo } = req.params;
-      const {
+      let {
         bpb = false,
         sj = false,
         inv = false,
@@ -991,6 +1237,18 @@ export default function purchasingRoutes(pool) {
         tgl_finish: tglFinish = null,
         keterangan = ''
       } = req.body || {};
+
+      // Izin checklist hanya mencakup centang dokumen; kolom lain tetap dari database.
+      if (req.body?.checklist_only === true) {
+        const lama = (await pool.query(
+          'SELECT aktual, status_doc, tgl_finish::text AS tgl_finish, keterangan FROM purchasing_document_po WHERE no_po = $1',
+          [noPo]
+        )).rows[0];
+        aktual = lama?.aktual ?? null;
+        keterangan = lama?.keterangan ?? '';
+        tglFinish = finish ? lama?.tgl_finish ?? null : null;
+        statusDoc = finish ? 'Finish' : lama?.status_doc === 'Finish' ? 'Proses' : lama?.status_doc ?? 'Open';
+      }
 
       const resolvedTglFinish = finish ? (tglFinish || new Date().toISOString().slice(0, 10)) : (tglFinish || null);
 
@@ -1024,7 +1282,10 @@ export default function purchasingRoutes(pool) {
         ]
       );
 
-      res.json({ data: result.rows[0] });
+      const data = result.rows[0];
+      // Tanpa nilai manual, Aktual mengikuti status PO yang sudah tampil di layar.
+      if (data.aktual === null) delete data.aktual;
+      res.json({ data });
     } catch (error) {
       console.error('[purchasing] Gagal update document PO:', error.message);
       res.status(500).json({ error: 'Gagal menyimpan perubahan Document PO.' });
@@ -1035,7 +1296,6 @@ export default function purchasingRoutes(pool) {
   router.get('/vendors', async (req, res) => {
     try {
       const { search, status } = req.query;
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1053,20 +1313,28 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM purchasing_vendors v ${whereSql}`, values);
       const total = countRes.rows[0]?.total || 0;
 
       const dataRes = await pool.query(
-        `SELECT v.*,
-                COUNT(p.no_po)::int AS total_po,
-                COALESCE(SUM(p.jumlah_pesanan), 0)::numeric AS total_nominal
-           FROM purchasing_vendors v
-           LEFT JOIN purchasing_po p ON p.vendor_id = v.id
-           ${whereSql}
-          GROUP BY v.id
-          ORDER BY v.nama_vendor ASC
-          LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+        `WITH selected_vendors AS (
+           SELECT v.*
+             FROM purchasing_vendors v
+             ${whereSql}
+            ORDER BY v.nama_vendor ASC
+            LIMIT $${values.length + 1} OFFSET $${values.length + 2}
+         )
+         SELECT v.*,
+                COALESCE(po.total_po, 0) AS total_po,
+                COALESCE(po.total_nominal, 0) AS total_nominal
+           FROM selected_vendors v
+           LEFT JOIN LATERAL (
+             SELECT COUNT(*)::int AS total_po,
+                    COALESCE(SUM(p.jumlah_pesanan), 0)::numeric AS total_nominal
+               FROM ${PO_AQPA} p
+              WHERE p.vendor_id = v.id
+           ) po ON TRUE
+          ORDER BY v.nama_vendor ASC`,
         [...values, limit, offset]
       );
 
@@ -1086,7 +1354,7 @@ export default function purchasingRoutes(pool) {
         kode_vendor, nama_vendor, kategori, pic_vendor, telepon, email, alamat, status = 'Aktif', catatan,
         top, ket_top, purchaser, pajak_1, pajak_2, dihentikan = false, sosialisasi = false,
         form_pendaftaran = false, k3l = false, uji_kelayakan = false, form_kuesioner = false,
-        pakta_integritas = false, finish = false, vendor_masuk
+        pakta_integritas = false, finish = false, vendor_masuk, tgl_mulai_countdown_dokumen
       } = req.body || {};
       if (!nama_vendor || !String(nama_vendor).trim()) {
         return res.status(400).json({ error: 'Nama vendor wajib diisi.' });
@@ -1095,8 +1363,9 @@ export default function purchasingRoutes(pool) {
         `INSERT INTO purchasing_vendors (
            kode_vendor, nama_vendor, kategori, pic_vendor, telepon, email, alamat, status, catatan,
            top, ket_top, purchaser, pajak_1, pajak_2, dihentikan, sosialisasi,
-           form_pendaftaran, k3l, uji_kelayakan, form_kuesioner, pakta_integritas, finish, vendor_masuk
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+           form_pendaftaran, k3l, uji_kelayakan, form_kuesioner, pakta_integritas, finish, vendor_masuk,
+           tgl_mulai_countdown_dokumen
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
          RETURNING *`,
         [
           kode_vendor || null, String(nama_vendor).trim(), kategori || null, pic_vendor || null,
@@ -1104,7 +1373,7 @@ export default function purchasingRoutes(pool) {
           top || null, ket_top || null, purchaser || null, pajak_1 || null, pajak_2 || null,
           Boolean(dihentikan), Boolean(sosialisasi), Boolean(form_pendaftaran), Boolean(k3l),
           Boolean(uji_kelayakan), Boolean(form_kuesioner), Boolean(pakta_integritas), Boolean(finish),
-          vendor_masuk || null
+          vendor_masuk || null, tgl_mulai_countdown_dokumen || null
         ]
       );
       res.status(201).json({ data: result.rows[0] });
@@ -1120,7 +1389,8 @@ export default function purchasingRoutes(pool) {
       const {
         kode_vendor, nama_vendor, kategori, pic_vendor, telepon, email, alamat, status, catatan,
         top, ket_top, purchaser, pajak_1, pajak_2, dihentikan, sosialisasi,
-        form_pendaftaran, k3l, uji_kelayakan, form_kuesioner, pakta_integritas, finish, vendor_masuk
+        form_pendaftaran, k3l, uji_kelayakan, form_kuesioner, pakta_integritas, finish, vendor_masuk,
+        tgl_mulai_countdown_dokumen
       } = req.body || {};
       const result = await pool.query(
         `UPDATE purchasing_vendors
@@ -1147,8 +1417,9 @@ export default function purchasingRoutes(pool) {
                 pakta_integritas = COALESCE($21, pakta_integritas),
                 finish = COALESCE($22, finish),
                 vendor_masuk = $23,
+                tgl_mulai_countdown_dokumen = $24,
                 updated_at = CURRENT_TIMESTAMP
-          WHERE id = $24
+          WHERE id = $25
           RETURNING *`,
         [
           kode_vendor ?? null, nama_vendor ?? null, kategori ?? null, pic_vendor ?? null,
@@ -1156,7 +1427,7 @@ export default function purchasingRoutes(pool) {
           top ?? null, ket_top ?? null, purchaser ?? null, pajak_1 ?? null, pajak_2 ?? null,
           dihentikan ?? null, sosialisasi ?? null, form_pendaftaran ?? null, k3l ?? null,
           uji_kelayakan ?? null, form_kuesioner ?? null, pakta_integritas ?? null, finish ?? null,
-          vendor_masuk || null, id
+          vendor_masuk || null, tgl_mulai_countdown_dokumen || null, id
         ]
       );
       if (!result.rows.length) return res.status(404).json({ error: 'Vendor tidak ditemukan.' });
@@ -1172,7 +1443,6 @@ export default function purchasingRoutes(pool) {
     try {
       const { search, status } = req.query;
       const minNominal = Number(req.query.min_nominal || 10000000);
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1184,7 +1454,7 @@ export default function purchasingRoutes(pool) {
       if (search && search.trim()) {
         values.push(`%${search.trim()}%`);
         const i = values.length;
-        where.push(`(p.no_po ILIKE $${i} OR p.nama_pemasok ILIKE $${i} OR p.kode ILIKE $${i} OR p.purchaser ILIKE $${i} OR COALESCE(s.ket,'') ILIKE $${i})`);
+        where.push(`(p.no_po ILIKE $${i} OR p.nama_pemasok ILIKE $${i} OR p.kode ILIKE $${i} OR p.purchaser_asli ILIKE $${i} OR COALESCE(s.ket,'') ILIKE $${i})`);
       }
       if (status) {
         values.push(status);
@@ -1196,9 +1466,8 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
-        `SELECT COUNT(*)::int AS total FROM purchasing_po p LEFT JOIN purchasing_seleksi_vendor s ON s.no_po = p.no_po ${whereSql}`,
+        `SELECT COUNT(*)::int AS total FROM ${PO_AQPA} p LEFT JOIN purchasing_seleksi_vendor s ON s.no_po = p.no_po ${whereSql}`,
         values
       );
       const total = countRes.rows[0]?.total || 0;
@@ -1208,7 +1477,7 @@ export default function purchasingRoutes(pool) {
                 p.status, p.mata_uang, p.revisi, p.jumlah_pesanan, p.top, p.deskripsi_pajak,
                 s.seleksi, s.pembanding, s.uji_kelayakan, s.pakta_integritas,
                 s.ada_tidak_ada, s.ket, s.pembanding_2, s.updated_at
-           FROM purchasing_po p
+           FROM ${PO_AQPA} p
            LEFT JOIN purchasing_seleksi_vendor s ON s.no_po = p.no_po
            ${whereSql}
           ORDER BY p.tgl_po DESC NULLS LAST, p.no_po DESC
@@ -1257,7 +1526,6 @@ export default function purchasingRoutes(pool) {
   router.get('/klaim-vendor', async (req, res) => {
     try {
       const { search, status } = req.query;
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1275,7 +1543,6 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_klaim_vendor k LEFT JOIN purchasing_vendors v ON v.id = k.vendor_id ${whereSql}`,
         values
@@ -1381,7 +1648,6 @@ export default function purchasingRoutes(pool) {
   router.get('/kunjungan-vendor', async (req, res) => {
     try {
       const { search } = req.query;
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1395,7 +1661,6 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_kunjungan_vendor k LEFT JOIN purchasing_vendors v ON v.id = k.vendor_id ${whereSql}`,
         values
@@ -1459,7 +1724,6 @@ export default function purchasingRoutes(pool) {
   router.get('/register-smap', async (req, res) => {
     try {
       const { search } = req.query;
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1473,7 +1737,6 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_register_smap s LEFT JOIN purchasing_vendors v ON v.id = s.vendor_id ${whereSql}`,
         values
@@ -1541,7 +1804,6 @@ export default function purchasingRoutes(pool) {
   router.get('/register-sml', async (req, res) => {
     try {
       const { search } = req.query;
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1555,7 +1817,6 @@ export default function purchasingRoutes(pool) {
       }
       const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_register_sml s LEFT JOIN purchasing_vendors v ON v.id = s.vendor_id ${whereSql}`,
         values
@@ -1639,7 +1900,6 @@ export default function purchasingRoutes(pool) {
   router.get('/rencana-evaluasi', async (req, res) => {
     try {
       const { search, mode = 'evaluasi' } = req.query;
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
       const offset = (page - 1) * limit;
@@ -1659,7 +1919,6 @@ export default function purchasingRoutes(pool) {
             ? 'jumlah_po DESC, v.nama_vendor ASC'
             : 'jumlah_po DESC, frekuensi_po DESC, v.nama_vendor ASC';
 
-      await pool.query('ALTER TABLE purchasing_po ADD COLUMN IF NOT EXISTS revisi VARCHAR(50)');
       const countRes = await pool.query(
         `SELECT COUNT(*)::int AS total FROM purchasing_vendors v ${whereSql}`,
         values
@@ -1679,7 +1938,7 @@ export default function purchasingRoutes(pool) {
                   e.estimasi_evaluasi,
                   COALESCE(e.purchasing, v.purchaser) AS purchasing
              FROM purchasing_vendors v
-             LEFT JOIN purchasing_po p ON p.vendor_id = v.id
+             LEFT JOIN ${PO_AQPA} p ON p.vendor_id = v.id
              LEFT JOIN purchasing_rencana_evaluasi e ON e.vendor_id = v.id
             GROUP BY v.id, v.nama_vendor, e.pkp, e.non_consumable, e.safety_part,
                      e.kompetitor_gte, e.estimasi_evaluasi, e.purchasing, v.purchaser
@@ -1756,13 +2015,13 @@ export default function purchasingRoutes(pool) {
             COUNT(*) FILTER (WHERE status = 'Menunggu')::int AS menunggu,
             COUNT(*) FILTER (WHERE status = 'Diproses')::int AS diproses,
             COUNT(*) FILTER (WHERE vendor_id IS NULL)::int AS unlinked_po
-          FROM purchasing_po
+          FROM ${PO_AQPA} po
         `),
         pool.query(`
           SELECT
             COUNT(*) FILTER (WHERE d.finish)::int AS finish_done,
             COUNT(*) FILTER (WHERE NOT COALESCE(d.finish, false))::int AS belum_finish
-          FROM purchasing_po p
+          FROM ${PO_AQPA} p
           LEFT JOIN purchasing_document_po d ON d.no_po = p.no_po
         `),
         pool.query(`
@@ -1775,7 +2034,7 @@ export default function purchasingRoutes(pool) {
         pool.query(`
           SELECT COALESCE(NULLIF(TRIM(purchaser), ''), 'Tidak diketahui') AS purchaser,
                  COUNT(*)::int AS total_late
-          FROM purchasing_po
+          FROM ${PO_AQPA} po
           WHERE UPPER(COALESCE(status_r, '')) = 'LATE'
           GROUP BY 1
           ORDER BY total_late DESC
@@ -1885,7 +2144,7 @@ export default function purchasingRoutes(pool) {
           `SELECT ${kodeExpr} AS kode,
                   COUNT(*)::int AS total_po,
                   COALESCE(SUM(p.jumlah_pesanan), 0)::numeric AS total_nominal
-             FROM purchasing_po p
+             FROM ${PO_AQPA} p
              ${whereSql}
             GROUP BY 1
             ORDER BY total_nominal DESC`,
@@ -1894,7 +2153,7 @@ export default function purchasingRoutes(pool) {
         pool.query(
           `SELECT COALESCE(NULLIF(TRIM(p.deskripsi_pajak), ''), 'Lainnya') AS label,
                   COUNT(*)::int AS total
-             FROM purchasing_po p
+             FROM ${PO_AQPA} p
              ${whereSql}
             GROUP BY 1
             ORDER BY total DESC
@@ -1904,7 +2163,7 @@ export default function purchasingRoutes(pool) {
         pool.query(
           `SELECT COALESCE(NULLIF(TRIM(p.top), ''), 'Lainnya') AS label,
                   COUNT(*)::int AS total
-             FROM purchasing_po p
+             FROM ${PO_AQPA} p
              ${whereSql}
             GROUP BY 1
             ORDER BY total DESC
@@ -1914,7 +2173,7 @@ export default function purchasingRoutes(pool) {
         pool.query(
           `SELECT COALESCE(NULLIF(UPPER(TRIM(p.status_r)), ''), UPPER(COALESCE(p.status, 'LAINNYA'))) AS label,
                   COUNT(*)::int AS total
-             FROM purchasing_po p
+             FROM ${PO_AQPA} p
              ${whereSql}
             GROUP BY 1
             ORDER BY total DESC`,
@@ -1924,7 +2183,7 @@ export default function purchasingRoutes(pool) {
           `SELECT
              COUNT(*) FILTER (WHERE d.finish)::int AS lengkap,
              COUNT(*) FILTER (WHERE NOT COALESCE(d.finish, false))::int AS belum_lengkap
-           FROM purchasing_po p
+           FROM ${PO_AQPA} p
            LEFT JOIN purchasing_document_po d ON d.no_po = p.no_po
            ${whereSql}`,
           values
@@ -1935,7 +2194,7 @@ export default function purchasingRoutes(pool) {
              COUNT(*) FILTER (WHERE NULLIF(TRIM(s.pembanding), '') IS NOT NULL)::int AS form_pembanding,
              COUNT(*) FILTER (WHERE NULLIF(TRIM(s.uji_kelayakan), '') IS NOT NULL)::int AS form_uji_kelayakan,
              COUNT(*) FILTER (WHERE NULLIF(TRIM(s.pakta_integritas), '') IS NOT NULL)::int AS form_pakta_integritas
-           FROM purchasing_po p
+           FROM ${PO_AQPA} p
            LEFT JOIN purchasing_seleksi_vendor s ON s.no_po = p.no_po
            ${whereSql}`,
           values
@@ -1948,9 +2207,9 @@ export default function purchasingRoutes(pool) {
         `),
         pool.query(`
           SELECT
-            ARRAY(SELECT DISTINCT periode FROM purchasing_po WHERE periode IS NOT NULL AND TRIM(periode) <> '' ORDER BY periode) AS periodes,
-            ARRAY(SELECT DISTINCT CASE WHEN no_po LIKE '%-%-%' THEN split_part(no_po, '-', 2) ELSE COALESCE(NULLIF(TRIM(kode), ''), '(blank)') END FROM purchasing_po ORDER BY 1) AS kodes,
-            ARRAY(SELECT DISTINCT ${purchaserExpr.replace(/p\.purchaser/g, 'purchaser')} FROM purchasing_po WHERE purchaser IS NOT NULL AND TRIM(purchaser) <> '' ORDER BY 1) AS purchasers
+            ARRAY(SELECT DISTINCT periode FROM ${PO_AQPA} po WHERE periode IS NOT NULL AND TRIM(periode) <> '' ORDER BY periode) AS periodes,
+            ARRAY(SELECT DISTINCT CASE WHEN no_po LIKE '%-%-%' THEN split_part(no_po, '-', 2) ELSE COALESCE(NULLIF(TRIM(kode), ''), '(blank)') END FROM ${PO_AQPA} po ORDER BY 1) AS kodes,
+            ARRAY(SELECT DISTINCT ${purchaserExpr.replace(/p\.purchaser/g, 'purchaser')} FROM ${PO_AQPA} po WHERE purchaser IS NOT NULL AND TRIM(purchaser) <> '' ORDER BY 1) AS purchasers
         `)
       ]);
 
@@ -1992,9 +2251,9 @@ export default function purchasingRoutes(pool) {
                EXTRACT(MONTH FROM MIN(day))::int AS first_month,
                EXTRACT(YEAR FROM MAX(day))::int AS last_year,
                EXTRACT(MONTH FROM MAX(day))::int AS last_month FROM (
-          SELECT MIN(tgl_po)::date AS day FROM purchasing_po
+          SELECT MIN(tgl_po)::date AS day FROM ${PO_AQPA} po
           UNION ALL
-          SELECT MAX(tgl_po)::date AS day FROM purchasing_po
+          SELECT MAX(tgl_po)::date AS day FROM ${PO_AQPA} po
           UNION ALL
           SELECT MIN(created_at)::date AS day FROM purchasing_vendors
           UNION ALL
@@ -2029,13 +2288,13 @@ export default function purchasingRoutes(pool) {
                  COUNT(*) FILTER (WHERE NULLIF(TRIM(deskripsi_pajak), '') IS NOT NULL)::int AS pajak,
                  COUNT(*) FILTER (WHERE NULLIF(TRIM(top), '') IS NOT NULL)::int AS top,
                  COUNT(*) FILTER (WHERE UPPER(COALESCE(status_r, '')) IN ('ONTIME','ON TIME','IN TIME'))::int AS delivery
-            FROM purchasing_po
+            FROM ${PO_AQPA} po
            WHERE tgl_po >= $1::date AND tgl_po < $2::date
            GROUP BY 1
         ), docs AS (
           SELECT DATE_TRUNC('${bucketUnit}', p.tgl_po)::date AS bucket,
                  COUNT(*) FILTER (WHERE COALESCE(d.finish, false))::int AS dokumen
-            FROM purchasing_po p LEFT JOIN purchasing_document_po d ON d.no_po = p.no_po
+            FROM ${PO_AQPA} p LEFT JOIN purchasing_document_po d ON d.no_po = p.no_po
            WHERE p.tgl_po >= $1::date AND p.tgl_po < $2::date
            GROUP BY 1
         ), vendors AS (
@@ -2060,7 +2319,7 @@ export default function purchasingRoutes(pool) {
         SELECT TO_CHAR(DATE_TRUNC('${bucketUnit}', tgl_po), 'YYYY-MM-DD') AS date,
                COALESCE(NULLIF(TRIM(deskripsi_pajak), ''), 'Belum diisi') AS category,
                COUNT(*)::int AS total
-          FROM purchasing_po
+          FROM ${PO_AQPA} po
          WHERE tgl_po >= $1::date AND tgl_po < $2::date
          GROUP BY 1, 2
          ORDER BY 1, 2`, [start, end]
@@ -2068,7 +2327,7 @@ export default function purchasingRoutes(pool) {
         SELECT TO_CHAR(DATE_TRUNC('${bucketUnit}', tgl_po), 'YYYY-MM-DD') AS date,
                COALESCE(NULLIF(UPPER(TRIM(top)), ''), 'Belum diisi') AS category,
                COUNT(*)::int AS total
-          FROM purchasing_po
+          FROM ${PO_AQPA} po
          WHERE tgl_po >= $1::date AND tgl_po < $2::date
          GROUP BY 1, 2
          ORDER BY 1, 2`, [start, end]

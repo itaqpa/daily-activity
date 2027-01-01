@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, Funnel, RefreshCw, Search, X } from 'lucide-react';
 import PurchasingLayout from './layout/PurchasingLayout';
 import { apiUrl } from '../api';
 import { useAuth } from '../context/AuthContext';
 
 const STATUS_DOC_OPTIONS = ['Open', 'Proses', 'Finish', 'Pending', 'Batal'];
-const AKTUAL_OPTIONS = ['ON TIME', 'IN TIME', 'LATE'];
+const PAGE_SIZES = [10, 25, 50, 100];
 
 const formatTanggal = (value) => {
   if (!value) return '-';
@@ -37,15 +37,7 @@ const STATUS_DOC_STYLES = {
   'belum lengkap': 'bg-amber-50 text-amber-700 border-amber-200'
 };
 
-const AKTUAL_STYLES = {
-  'on time': 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  ontime: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  'in time': 'bg-sky-50 text-sky-700 border-sky-200',
-  late: 'bg-red-50 text-red-700 border-red-200'
-};
-
 const getStatusDocStyle = (val) => STATUS_DOC_STYLES[String(val || '').toLowerCase()] || 'bg-slate-50 text-slate-600 border-slate-200';
-const getAktualStyle = (val) => AKTUAL_STYLES[String(val || '').toLowerCase()] || 'bg-slate-50 text-slate-500 border-slate-200';
 
 const getAktualPercentage = (row) => {
   if (row?.finish) return '100%';
@@ -65,9 +57,9 @@ const toLocalMidnight = (value) => {
   return new Date(y, m - 1, d);
 };
 
-const getBpbCountdownInfo = (row) => {
-  const bpbDate = toLocalMidnight(row?.tgl_bpb);
-  if (!bpbDate) {
+const getDocumentCountdownInfo = (row) => {
+  const startDate = toLocalMidnight(row?.tgl_mulai_countdown_dokumen);
+  if (!startDate) {
     return {
       label: '-',
       className: 'text-slate-400'
@@ -84,7 +76,7 @@ const getBpbCountdownInfo = (row) => {
         className: 'inline-block rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700'
       };
     }
-    const durationDays = Math.max(0, Math.round((finishDate - bpbDate) / msPerDay));
+    const durationDays = Math.max(0, Math.round((finishDate - startDate) / msPerDay));
     return {
       label: `Selesai (${durationDays} hari)`,
       className: 'inline-block rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700'
@@ -93,7 +85,7 @@ const getBpbCountdownInfo = (row) => {
 
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const elapsedDays = Math.round((today - bpbDate) / msPerDay);
+  const elapsedDays = Math.round((today - startDate) / msPerDay);
   const remainingDays = 14 - elapsedDays;
 
   if (remainingDays < 0) {
@@ -155,6 +147,8 @@ export default function PurchasingDocumentPo() {
   const [statusDoc, setStatusDoc] = useState('');
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [savingNoPo, setSavingNoPo] = useState('');
@@ -165,9 +159,13 @@ export default function PurchasingDocumentPo() {
   const [filterSearch, setFilterSearch] = useState('');
   const [selectedFilters, setSelectedFilters] = useState({});
   const [nominalRange, setNominalRange] = useState({ min: '', max: '' });
+  const requestId = useRef(0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, totalPages);
 
   const handleSort = (column, direction) => {
     setSortConfig({ column, direction });
+    setPage(1);
     setActiveFilter(null);
   };
 
@@ -188,6 +186,7 @@ export default function PurchasingDocumentPo() {
   };
 
   const toggleFilterValue = (column, value) => {
+    setPage(1);
     setSelectedFilters((current) => {
       const values = current[column] || [];
       const item = String(value);
@@ -200,6 +199,7 @@ export default function PurchasingDocumentPo() {
   };
 
   const resetValueFilter = (column) => {
+    setPage(1);
     setSelectedFilters((current) => {
       const next = { ...current };
       delete next[column];
@@ -208,6 +208,9 @@ export default function PurchasingDocumentPo() {
   };
 
   const loadData = useCallback(async (opts = {}) => {
+    const currentRequest = ++requestId.current;
+    const currentPage = opts.page ?? page;
+    const currentPageSize = opts.pageSize ?? pageSize;
     const currentSearch = opts.search ?? search;
     const currentStatus = opts.statusDoc ?? statusDoc;
 
@@ -215,8 +218,8 @@ export default function PurchasingDocumentPo() {
     setError('');
     try {
       const params = new URLSearchParams({
-        page: '1',
-        limit: '200'
+        page: String(currentPage),
+        limit: String(currentPageSize)
       });
       if (currentSearch.trim()) params.set('search', currentSearch.trim());
       if (currentStatus) params.set('status_doc', currentStatus);
@@ -231,34 +234,25 @@ export default function PurchasingDocumentPo() {
       const response = await fetch(apiUrl(`purchasing/document-po?${params.toString()}`));
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Gagal memuat data Document PO.');
+      if (currentRequest !== requestId.current) return;
       setTotal(Number(result.meta?.total) || 0);
-      let allRows = Array.isArray(result.data) ? result.data : [];
-      const totalPages = Number(result.meta?.total_pages) || 1;
-      for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
-        const nextParams = new URLSearchParams(params);
-        nextParams.set('page', String(nextPage));
-        const nextResponse = await fetch(apiUrl(`purchasing/document-po?${nextParams.toString()}`));
-        const nextResult = await nextResponse.json().catch(() => ({}));
-        if (!nextResponse.ok) throw new Error(nextResult.error || 'Gagal memuat data Document PO.');
-        allRows = allRows.concat(Array.isArray(nextResult.data) ? nextResult.data : []);
-      }
-      setRows(allRows);
+      setRows(Array.isArray(result.data) ? result.data : []);
     } catch (err) {
+      if (currentRequest !== requestId.current) return;
       setError(err.message);
       setRows([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [search, statusDoc, sortConfig, selectedFilters, nominalRange]);
+  }, [page, pageSize, search, statusDoc, sortConfig, selectedFilters, nominalRange]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      loadData({ page: 1 });
-    }, 400);
+      loadData();
+    }, 250);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, statusDoc, sortConfig, selectedFilters, nominalRange]);
+  }, [loadData]);
 
   const columnHeader = (label, column, numeric = false) => (
     <span className="relative inline-flex items-center gap-1 whitespace-nowrap">
@@ -289,10 +283,12 @@ export default function PurchasingDocumentPo() {
                 <input type="range" min="0" max="1000000000" step="100000" value={nominalRange.min || 0} onChange={(event) => {
                   const value = Math.min(Number(event.target.value), Number(nominalRange.max || 1000000000));
                   setNominalRange((current) => ({ ...current, min: value }));
+                  setPage(1);
                 }} className="absolute z-20 h-2 w-full cursor-pointer appearance-none bg-transparent" />
                 <input type="range" min="0" max="1000000000" step="100000" value={nominalRange.max || 1000000000} onChange={(event) => {
                   const value = Math.max(Number(event.target.value), Number(nominalRange.min || 0));
                   setNominalRange((current) => ({ ...current, max: value }));
+                  setPage(1);
                 }} className="absolute z-30 h-2 w-full cursor-pointer appearance-none bg-transparent" />
                 <div className="absolute top-2 h-1 w-full rounded bg-slate-200" />
               </div>
@@ -301,7 +297,7 @@ export default function PurchasingDocumentPo() {
                 <span>–</span>
                 <span className="rounded border border-slate-200 px-1.5 py-1">Rp {Number(nominalRange.max || 1000000000).toLocaleString('id-ID')}</span>
               </div>
-              <button type="button" onClick={() => { setNominalRange({ min: '', max: '' }); }} className="mt-2 text-xs text-red-600">
+              <button type="button" onClick={() => { setNominalRange({ min: '', max: '' }); setPage(1); }} className="mt-2 text-xs text-red-600">
                 Reset range
               </button>
               {/*
@@ -406,7 +402,7 @@ export default function PurchasingDocumentPo() {
           <div>
             <h1 className="text-lg font-bold text-slate-900">Document PO</h1>
             <p className="text-xs text-slate-500">
-              Tracking kelengkapan dokumen PO (BPB, SJ, INV, FP, Finish) terhubung langsung ke tabel <code>purchasing_po</code>.
+              Tracking kelengkapan dokumen PO (BPB, SJ, INV, FP, Finish). Countdown dimulai dari tanggal yang diisi di Data Vendor.
             </p>
           </div>
           <button
@@ -429,6 +425,7 @@ export default function PurchasingDocumentPo() {
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
+                  setPage(1);
                 }}
                 placeholder="Cari No. PO, Vendor, Kode, Purchaser, Keterangan..."
                 className="w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
@@ -439,6 +436,7 @@ export default function PurchasingDocumentPo() {
               value={statusDoc}
               onChange={(e) => {
                 setStatusDoc(e.target.value);
+                setPage(1);
               }}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
             >
@@ -473,7 +471,7 @@ export default function PurchasingDocumentPo() {
                   <th className="relative px-3 py-2.5 text-right whitespace-nowrap">{columnHeader('Nominal PO', 'jumlah_pesanan', true)}</th>
                   <th className="relative px-3 py-2.5">{columnHeader('Purch', 'purchaser')}</th>
                   <th className="relative px-3 py-2.5 whitespace-nowrap">{columnHeader('Tanggal BPB', 'tgl_bpb')}</th>
-                  <th className="px-3 py-2.5 text-center whitespace-nowrap">Countdown (14 Hari)</th>
+                  <th className="px-3 py-2.5 text-center whitespace-nowrap">Countdown Dokumen (14 Hari)</th>
                   <th className="relative px-2 py-2.5 text-center">{columnHeader('BPB', 'bpb')}</th>
                   <th className="relative px-2 py-2.5 text-center">{columnHeader('SJ', 'sj')}</th>
                   <th className="relative px-2 py-2.5 text-center">{columnHeader('INV', 'inv')}</th>
@@ -519,7 +517,7 @@ export default function PurchasingDocumentPo() {
                         <td className="px-3 py-2 whitespace-nowrap">{formatTanggal(row.tgl_bpb)}</td>
                         <td className="px-3 py-2 text-center whitespace-nowrap">
                           {(() => {
-                            const info = getBpbCountdownInfo(row);
+                            const info = getDocumentCountdownInfo(row);
                             return <span className={info.className}>{info.label}</span>;
                           })()}
                         </td>
@@ -584,6 +582,7 @@ export default function PurchasingDocumentPo() {
                 value={pageSize}
                 onChange={(e) => {
                   setPageSize(Number(e.target.value));
+                  setPage(1);
                 }}
                 className="rounded border border-slate-200 px-2 py-1 text-xs"
               >

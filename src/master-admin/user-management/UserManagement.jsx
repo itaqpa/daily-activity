@@ -4,11 +4,18 @@ import { Edit2, Trash2, UserPlus, CheckCircle, XCircle, Download, UploadCloud, X
 import { apiUrl } from '../../api';
 import FormUserManagement from './components/FormUserManagement';
 import Papa from 'papaparse';
+import usePurchasingPermissions from '../../purchasing-dept/usePurchasingPermissions';
 import PurchasingLayout from '../../purchasing-dept/layout/PurchasingLayout';
 
 const PURCHASING_ROLES = ['Staff', 'Admin Staff', 'Leader', 'SPV', 'Manager'];
 
 export default function UserManagement({ purchasingOnly = false, noLayout = false }) {
+  const izin = usePurchasingPermissions('user_management');
+  // Di luar modul Purchasing, hak akses halaman ini diatur oleh Master Admin.
+  const canCreate = !purchasingOnly || izin.canCreate;
+  const canEdit = !purchasingOnly || izin.canEdit;
+  const canDelete = !purchasingOnly || izin.canDelete;
+  const canExport = !purchasingOnly || izin.canExport;
   const [users, setUsers] = useState([]);
   const [divisis, setDivisis] = useState([]);
   const [jabatans, setJabatans] = useState([]);
@@ -214,27 +221,27 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
           <p className="text-gray-600 mt-1 text-sm md:text-base">Kelola data akun pengguna, role, dan status aktif.</p>
         </div>
         <div className="flex flex-wrap gap-2 w-full md:w-auto">
-          <button 
+          {canExport && <button 
             onClick={handleExportCSV}
             className="flex items-center justify-center gap-2 bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors shadow-sm whitespace-nowrap flex-1 md:flex-none"
           >
             <Download className="w-4 h-4" />
             <span>Export</span>
-          </button>
-          <button 
+          </button>}
+          {canCreate && <button 
             onClick={handleImportCSV}
             className="flex items-center justify-center gap-2 bg-white text-blue-600 border border-blue-200 px-4 py-2 rounded-lg hover:bg-blue-50 transition-colors shadow-sm whitespace-nowrap flex-1 md:flex-none"
           >
             <UploadCloud className="w-4 h-4" />
             <span>Import</span>
-          </button>
-          <button 
+          </button>}
+          {canCreate && <button 
             onClick={openAddModal}
             className="flex items-center justify-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors shadow-sm whitespace-nowrap w-full md:w-auto mt-2 md:mt-0"
           >
             <UserPlus className="w-4 h-4" />
             <span>Tambah User</span>
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -300,6 +307,7 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
                   <td className="p-4 text-sm">
                     <button 
                       onClick={() => handleToggleStatus(u.id, u.is_active)}
+                      disabled={!canEdit}
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
                         u.is_active ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-red-100 text-red-700 hover:bg-red-200'
                       }`}
@@ -310,20 +318,20 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
                   </td>
                   <td className="p-4 text-right">
                     <div className="flex justify-end gap-2">
-                      <button 
+                      {canEdit && <button 
                         onClick={() => handleEdit(u)}
                         className="p-1.5 text-blue-600 bg-blue-50 rounded hover:bg-blue-100 transition-colors"
                         title="Edit"
                       >
                         <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button 
+                      </button>}
+                      {canDelete && <button 
                         onClick={() => handleDelete(u.id)}
                         className="p-1.5 text-red-600 bg-red-50 rounded hover:bg-red-100 transition-colors"
                         title="Hapus"
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </button>}
                     </div>
                   </td>
                 </tr>
@@ -466,12 +474,12 @@ Yudo,yudo,yudo@example.com,password123,1,1,5`;
                               ...(purchasingOnly ? { purchasing_only: true } : {})
                             };
                             
-                            await fetch(apiUrl('/users'), {
+                            const response = await fetch(apiUrl('/users'), {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify(payload)
                             });
-                            successCount++;
+                            if (response.ok) successCount++;
                           } catch (err) {
                             console.error('Error importing user', row, err);
                           }

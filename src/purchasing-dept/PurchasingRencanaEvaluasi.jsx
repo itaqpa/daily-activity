@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, RefreshCw, Search, X } from 'lucide-react';
 import PurchasingLayout from './layout/PurchasingLayout';
 import { apiUrl } from '../api';
+import usePurchasingPermissions from './usePurchasingPermissions';
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -22,6 +23,7 @@ const formatRupiah = (value) => {
 };
 
 export default function PurchasingRencanaEvaluasi() {
+  const { canEdit } = usePurchasingPermissions('rencana_evaluasi');
   const [activeTab, setActiveTab] = useState('evaluasi');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -79,6 +81,7 @@ export default function PurchasingRencanaEvaluasi() {
   const safePage = Math.min(page, totalPages);
 
   const handleSave = async () => {
+    if (!canEdit) return;
     if (!editingRow) return;
     setSaving(true);
     setError('');
@@ -267,14 +270,14 @@ export default function PurchasingRencanaEvaluasi() {
                         <td className="px-3 py-2">{row.estimasi_evaluasi || '-'}</td>
                         <td className="px-3 py-2">{row.purchasing || '-'}</td>
                         <td className="px-3 py-2 text-center">
-                          <button
+                          {canEdit && <button
                             type="button"
                             onClick={() => setEditingRow({ ...row })}
                             className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600"
                           >
                             <Edit3 className="h-3 w-3" />
                             Edit
-                          </button>
+                          </button>}
                         </td>
                       </tr>
                     ))
@@ -333,7 +336,7 @@ export default function PurchasingRencanaEvaluasi() {
             </div>
             <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3">
               <button type="button" onClick={() => setEditingRow(null)} className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
-              <button type="button" disabled={saving} onClick={handleSave} className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{saving ? 'Menyimpan...' : 'Simpan'}</button>
+              <button type="button" disabled={saving || !canEdit} onClick={handleSave} className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{saving ? 'Menyimpan...' : 'Simpan'}</button>
             </div>
           </div>
         </div>
