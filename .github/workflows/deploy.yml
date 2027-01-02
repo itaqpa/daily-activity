@@ -140,6 +140,7 @@ jobs:
           REPO: ${{ github.repository }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/home/gteserverweb/serverweb/services/daily-activity' }}
           DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE || '/home/gteserverweb/serverweb/services/daily-activity/.env' }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
           BACKEND_PORT: ${{ vars.BACKEND_PORT || '8400' }}
           FRONTEND_PORT: ${{ vars.FRONTEND_PORT || '4179' }}
         with:
@@ -150,8 +151,8 @@ jobs:
           timeout: 60s
           command_timeout: 25m
           script_stop: true
-          debug: true
-          envs: GH_TOKEN,REPO,DEPLOY_DIR,DEPLOY_ENV_FILE,BACKEND_PORT,FRONTEND_PORT
+          debug: false
+          envs: GH_TOKEN,REPO,DEPLOY_DIR,DEPLOY_ENV_FILE,BACKEND_PORT,FRONTEND_PORT,JWT_SECRET
           script: |
             set -Eeuo pipefail
 
@@ -208,10 +209,27 @@ jobs:
             }
             docker network inspect postgres_database --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\\n"}}{{end}}'
 
+            phase "validate deployment environment"
+            if [ "${#JWT_SECRET}" -lt 32 ]; then
+              printf '[ERROR] Configure the production GitHub Actions secret JWT_SECRET (at least 32 characters)\n' >&2
+              exit 1
+            fi
+            if [ ! -f "$DEPLOY_ENV_FILE" ]; then
+              printf '[ERROR] deployment env file does not exist: %s\n' "$DEPLOY_ENV_FILE" >&2
+              exit 1
+            fi
+            docker run --rm \
+              --env-file "$DEPLOY_ENV_FILE" \
+              -e JWT_SECRET \
+              --entrypoint node \
+              "$GHCR_REPO/backend:latest" \
+              -e 'if (String(process.env.JWT_SECRET || "").trim().length < 32) { console.error("[ERROR] JWT_SECRET must be at least 32 characters"); process.exit(1) }'
+
             phase "run database migrations"
             docker run --rm \
               --network postgres_database \
               --env-file "$DEPLOY_ENV_FILE" \
+              -e JWT_SECRET \
               "$GHCR_REPO/backend:latest" \
               node Server/database/migration.js
 
@@ -224,6 +242,7 @@ jobs:
               --restart unless-stopped \
               --network postgres_database \
               --env-file "$DEPLOY_ENV_FILE" \
+              -e JWT_SECRET \
               -v "$DEPLOY_ENV_FILE:/app/.env:ro" \
               -e BACKEND_PORT=8400 \
               -p "${BACKEND_PORT}:8400" \
