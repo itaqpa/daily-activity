@@ -1403,6 +1403,9 @@ body>div>img[width="1"][height="1"] {display:inline!important}
 .sk-thx-formshot.exporting {width:1180px!important;max-width:none!important;overflow:visible!important;padding-bottom:48px!important;border:0!important;border-radius:0!important}
 .sk-thx-formshot.exporting .qf2 {width:1180px!important;max-width:none!important;min-height:0!important;grid-template-columns:270px minmax(0,1fr)!important}
 .sk-thx-formshot.exporting .qf2 aside {position:static!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}
+/* html2canvas salah mengukur jarak kata saat di-zoom dan tidak bisa menggambar lengkung ::before/::after. */
+.sk-thx-formshot>.qf2 {zoom:1}
+.sk-thx-formshot .qf2 aside::before,.sk-thx-formshot .qf2 aside::after {display:none}
 .sk-thx-formshot.exporting .qf2 form {height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}
 .sk-thx-formshot.exporting .qf2 .two {height:auto!important;overflow:visible!important}
 .sk-thx-formshot.exporting .qf2 .p b {z-index:2!important}
