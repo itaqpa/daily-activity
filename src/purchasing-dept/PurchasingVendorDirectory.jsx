@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Edit3, Plus, RefreshCw, Search, X } from 'lucide-react';
 import PurchasingLayout from './layout/PurchasingLayout';
 import { apiUrl } from '../api';
+import usePurchasingPermissions from './usePurchasingPermissions';
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const STATUS_OPTIONS = ['Aktif', 'Nonaktif', 'Blacklist'];
@@ -43,6 +44,7 @@ const FLAG_FIELDS = [
 ];
 
 export default function PurchasingVendorDirectory() {
+  const { canCreate, canEdit } = usePurchasingPermissions('vendor_directory');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
@@ -85,23 +87,17 @@ export default function PurchasingVendorDirectory() {
   }, [page, pageSize, search, status]);
 
   useEffect(() => {
-    const timer = setTimeout(() => { loadData(); }, 0);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize]);
-
-  useEffect(() => {
     const timer = setTimeout(() => {
-      loadData({ page: 1 });
-    }, 400);
+      loadData();
+    }, 250);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, status]);
+  }, [loadData]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, totalPages);
 
   const handleToggleFlag = async (row, field) => {
+    if (!canEdit) return;
     setSavingId(row.id);
     setError('');
     try {
@@ -121,7 +117,7 @@ export default function PurchasingVendorDirectory() {
   };
 
   const handleSave = async () => {
-    if (!modalRow) return;
+    if (!modalRow || (modalRow.id ? !canEdit : !canCreate)) return;
     if (!modalRow.nama_vendor?.trim()) {
       setError('Nama Pemasok wajib diisi.');
       return;
@@ -169,7 +165,7 @@ export default function PurchasingVendorDirectory() {
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
-            <button
+            {canCreate && <button
               type="button"
               onClick={() =>
                 setModalRow({
@@ -191,14 +187,15 @@ export default function PurchasingVendorDirectory() {
                   pakta_integritas: false,
                   finish: false,
                   status: 'Aktif',
-                  vendor_masuk: ''
+                  vendor_masuk: '',
+                  tgl_mulai_countdown_dokumen: ''
                 })
               }
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
             >
               <Plus className="h-3.5 w-3.5" />
               Tambah Vendor
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -267,19 +264,20 @@ export default function PurchasingVendorDirectory() {
                   <th className="px-2 py-2.5 text-center">Finish</th>
                   <th className="px-3 py-2.5 text-center">Status</th>
                   <th className="px-3 py-2.5 whitespace-nowrap">Vendor Masuk</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Kesiapan Dokumen</th>
                   <th className="px-3 py-2.5 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading && rows.length === 0 ? (
                   <tr>
-                    <td colSpan={21} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={22} className="px-4 py-10 text-center text-slate-400">
                       Memuat data Vendor Directory...
                     </td>
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr>
-                    <td colSpan={21} className="px-4 py-10 text-center text-slate-400">
+                    <td colSpan={22} className="px-4 py-10 text-center text-slate-400">
                       Tidak ada vendor yang sesuai.
                     </td>
                   </tr>
@@ -301,7 +299,7 @@ export default function PurchasingVendorDirectory() {
                           <FlagToggle
                             label={label}
                             active={Boolean(row[key])}
-                            disabled={savingId === row.id}
+                            disabled={savingId === row.id || !canEdit}
                             onClick={() => handleToggleFlag(row, key)}
                           />
                         </td>
@@ -320,20 +318,22 @@ export default function PurchasingVendorDirectory() {
                         </span>
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">{formatTanggal(row.vendor_masuk)}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{formatTanggal(row.tgl_mulai_countdown_dokumen)}</td>
                       <td className="px-3 py-2 text-center">
-                        <button
+                        {canEdit && <button
                           type="button"
                           onClick={() =>
                             setModalRow({
                               ...row,
-                              vendor_masuk: row.vendor_masuk ? String(row.vendor_masuk).slice(0, 10) : ''
+                              vendor_masuk: row.vendor_masuk ? String(row.vendor_masuk).slice(0, 10) : '',
+                              tgl_mulai_countdown_dokumen: row.tgl_mulai_countdown_dokumen ? String(row.tgl_mulai_countdown_dokumen).slice(0, 10) : ''
                             })
                           }
                           className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600"
                         >
                           <Edit3 className="h-3 w-3" />
                           Edit
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))
@@ -423,6 +423,10 @@ export default function PurchasingVendorDirectory() {
                 <input type="date" value={modalRow.vendor_masuk || ''} onChange={(e) => setModalRow((p) => ({ ...p, vendor_masuk: e.target.value }))} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
               </div>
               <div>
+                <label className="mb-1 block font-semibold text-slate-700">Kesiapan Dokumen</label>
+                <input type="date" value={modalRow.tgl_mulai_countdown_dokumen || ''} onChange={(e) => setModalRow((p) => ({ ...p, tgl_mulai_countdown_dokumen: e.target.value }))} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+              </div>
+              <div>
                 <label className="mb-1 block font-semibold text-slate-700">Pajak 1</label>
                 <input type="text" value={modalRow.pajak_1 || ''} onChange={(e) => setModalRow((p) => ({ ...p, pajak_1: e.target.value }))} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
               </div>
@@ -450,7 +454,7 @@ export default function PurchasingVendorDirectory() {
               <button type="button" onClick={() => setModalRow(null)} className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
                 Batal
               </button>
-              <button type="button" disabled={Boolean(savingId)} onClick={handleSave} className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+              <button type="button" disabled={Boolean(savingId) || (modalRow.id ? !canEdit : !canCreate)} onClick={handleSave} className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
                 {savingId ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>

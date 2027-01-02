@@ -4,6 +4,7 @@ import { ChevronDown, FileText, Grid2X2, LogOut, Menu, MoreHorizontal, ShoppingC
 import { useAuth } from '../../context/AuthContext';
 import OfflineSyncIndicator from '../../components/OfflineSyncIndicator';
 import { PURCHASING_MENU, findMenuByPath } from '../menu';
+import usePurchasingPermissions from '../usePurchasingPermissions';
 import './purchasing-layout.css';
 
 export default function PurchasingLayout({ children }) {
@@ -15,7 +16,11 @@ export default function PurchasingLayout({ children }) {
   const [openGroups, setOpenGroups] = useState({});
 
   const activePath = location.pathname.replace(/\/+$/, '') || '/purchasing-dept';
-  const { title: currentTitle } = findMenuByPath(activePath);
+  const { title: currentTitle, menu: currentMenu } = findMenuByPath(activePath);
+  const { canViewMenu } = usePurchasingPermissions(currentMenu);
+  const visibleMenu = PURCHASING_MENU
+    .map((item) => (item.children ? { ...item, children: item.children.filter((child) => canViewMenu(child.menu)) } : item))
+    .filter((item) => (item.children ? item.children.length > 0 : canViewMenu(item.menu)));
 
   const name = user?.name || 'Pengguna';
   const activeRole = user?.active_jabatan || user?.jabatan || 'Staff';
@@ -52,7 +57,7 @@ export default function PurchasingLayout({ children }) {
         </div>
 
         <nav className="purchasing-shell__nav">
-          {PURCHASING_MENU.map((item, idx) => {
+          {visibleMenu.map((item, idx) => {
             if (item.type === 'label') {
               return <span key={idx} className="purchasing-shell__nav-label">{item.text}</span>;
             }
@@ -121,12 +126,17 @@ export default function PurchasingLayout({ children }) {
           <div className="purchasing-shell__topbar-title"><button type="button" className="purchasing-shell__menu-button" aria-label="Buka sidebar" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button><span><strong>{currentTitle}</strong><small>Progres dan prioritas pengadaan</small></span></div>
           <div className="purchasing-shell__topbar-actions"><OfflineSyncIndicator /><div className="purchasing-shell__profile"><button type="button" aria-expanded={profileOpen} onClick={() => setProfileOpen(!profileOpen)}><span className="purchasing-shell__avatar">{name.charAt(0).toUpperCase()}</span><span className="purchasing-shell__profile-name">{name}</span><ChevronDown size={15} /></button>{profileOpen && <div className="purchasing-shell__profile-menu"><button type="button" onClick={signOut}><LogOut size={15} /> Keluar Aplikasi</button></div>}</div></div>
         </header>
-        <main className="purchasing-shell__content"><div className="purchasing-shell__content-inner">{children}</div></main>
+        <main className="purchasing-shell__content"><div className="purchasing-shell__content-inner">{canViewMenu(currentMenu) ? children : (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-amber-900" role="alert">
+            <p className="font-semibold">Anda belum punya akses ke {currentTitle}</p>
+            <p className="mt-1 text-sm">Pilih menu lain, atau minta Admin Purchasing mengaktifkan izin View di User Privilege.</p>
+          </div>
+        )}</div></main>
         <nav className="purchasing-shell__mobile-nav" aria-label="Navigasi cepat Purchasing">
-          <Link to="/purchasing-dept" className={activePath === '/purchasing-dept' ? 'is-active' : ''} onClick={closeSidebar}><Grid2X2 size={18} /><span>Overview</span></Link>
-          <Link to="/purchasing-dept/purchasing/data-po" className={activePath.endsWith('/data-po') ? 'is-active' : ''} onClick={closeSidebar}><ShoppingCart size={18} /><span>Data PO</span></Link>
-          <Link to="/purchasing-dept/purchasing/document-po" className={activePath.endsWith('/document-po') ? 'is-active' : ''} onClick={closeSidebar}><FileText size={18} /><span>Dokumen</span></Link>
-          <Link to="/purchasing-dept/vendor-management/vendor-directory" className={activePath.endsWith('/vendor-directory') ? 'is-active' : ''} onClick={closeSidebar}><Store size={18} /><span>Vendor</span></Link>
+          {canViewMenu('overview') && <Link to="/purchasing-dept" className={activePath === '/purchasing-dept' ? 'is-active' : ''} onClick={closeSidebar}><Grid2X2 size={18} /><span>Overview</span></Link>}
+          {canViewMenu('data_po') && <Link to="/purchasing-dept/purchasing/data-po" className={activePath.endsWith('/data-po') ? 'is-active' : ''} onClick={closeSidebar}><ShoppingCart size={18} /><span>Data PO</span></Link>}
+          {canViewMenu('document_po') && <Link to="/purchasing-dept/purchasing/document-po" className={activePath.endsWith('/document-po') ? 'is-active' : ''} onClick={closeSidebar}><FileText size={18} /><span>Dokumen</span></Link>}
+          {canViewMenu('vendor_directory') && <Link to="/purchasing-dept/vendor-management/vendor-directory" className={activePath.endsWith('/vendor-directory') ? 'is-active' : ''} onClick={closeSidebar}><Store size={18} /><span>Vendor</span></Link>}
           <button type="button" onClick={() => setSidebarOpen(true)}><MoreHorizontal size={18} /><span>Lainnya</span></button>
         </nav>
       </div>

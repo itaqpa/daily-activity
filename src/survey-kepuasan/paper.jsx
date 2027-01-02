@@ -1,4 +1,4 @@
-import { itemName, toMap } from './scoring';
+import { na, itemName, toMap } from './scoring';
 
 // Form cetak polos (tanpa desain online) dari daftar pertanyaan: dipakai untuk pratinjau, PDF, dan Word.
 const MON = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -26,7 +26,7 @@ const aspects = [
   'Kecepatan tim sales menanggapi pertanyaan atau permintaan',
   'Ketepatan waktu pengiriman dibanding jadwal yang disepakati',
   'Kondisi dan kelengkapan barang saat diterima',
-  'Penyelesaian keluhan (pilih TT bila belum pernah mengajukan keluhan)',
+  'Penyelesaian keluhan (pilih N/A bila belum pernah mengajukan keluhan)',
   'Kesesuaian harga dengan manfaat yang diperoleh'
 ];
 const aspectTitles = ['Kesesuaian dengan spesifikasi','Konsistensi mutu antar pengiriman','Kelengkapan dokumen','Kecepatan penawaran harga','Kemampuan teknis merekomendasikan produk','Kecepatan respons tim sales','Ketepatan waktu pengiriman','Kondisi dan kelengkapan barang','Penyelesaian keluhan','Kesesuaian harga dengan manfaat'];
@@ -58,7 +58,7 @@ function standardBlocks(form, intro) {
   });
   const prompt = { p: ['Seberapa puas Bapak/Ibu dengan hal berikut?', ''] };
   return [...intro,
-    { p: ['Skala penilaian:', ' 1 = sangat tidak puas · 2 = tidak puas · 3 = cukup · 4 = puas · 5 = sangat puas · TT = tidak tahu atau belum pernah mengalami'], soft: true },
+    { p: ['Skala penilaian:', ' 1 = sangat tidak puas · 2 = tidak puas · 3 = cukup · 4 = puas · 5 = sangat puas · N/A = tidak tahu atau belum pernah mengalami'], soft: true },
     { h2: 'A. Profil' },
     { p: ['1. Nama perusahaan:', ' ' + form.customer] },
     { p: ['', 'Nama kontak (opsional): '], field: 'name' },
@@ -66,7 +66,7 @@ function standardBlocks(form, intro) {
     { p: ['2. Bidang industri', ' (pilih satu)'] }, { list: questions.industry.options, field: 'industry' },
     { p: ['3. Peran Bapak/Ibu', ' (pilih satu)'] }, { list: questions.role.options, field: 'role' },
     { h2: 'B. Produk' },
-    { p: ['4. Seberapa puas Bapak/Ibu dengan kinerja dan umur pakai produk berikut saat beroperasi?', ' Daftar ini berisi produk yang perusahaan Bapak/Ibu order pada ' + period + '. Pilih TT bila produk belum dipasang.'] },
+    { p: ['4. Seberapa puas Bapak/Ibu dengan kinerja dan umur pakai produk berikut saat beroperasi?', ' Daftar ini berisi produk yang perusahaan Bapak/Ibu order pada ' + period + '. Pilih N/A bila produk belum dipasang.'] },
     { table: { head: ['Produk'], cols, rows: form.items.map(code => [code === 'NON GTE' ? itemName('GEQ') : code === 'EJR' ? 'Rubber Expansion Joint' : itemName(code)]), perItem: 'items' } },
     prompt, aspectTable('Aspek produk', 0, 3),
     { h2: 'C. Layanan' }, prompt, aspectTable('Aspek layanan', 3, 10),
@@ -101,7 +101,7 @@ export function paperBlocks(form) {
     if (scale.minLabel) parts.push(scale.min + ' = ' + scale.minLabel);
     if (scale.maxLabel) parts.push(scale.max + ' = ' + scale.maxLabel);
     if (!parts.length) parts.push('Pilih satu angka pada setiap baris');
-    B.push({ p: ['Skala penilaian:', ' ' + parts.join(' · ') + ' · TT = tidak tahu atau belum pernah mengalami'], soft: 1 });
+    B.push({ p: ['Skala penilaian:', ' ' + parts.join(' · ') + ' · N/A = tidak tahu atau belum pernah mengalami'], soft: 1 });
   }
   const headings = ['A. Profil','B. Produk','C. Layanan','D. Penilaian keseluruhan'];
   const sections = headings.map(() => []);
@@ -181,17 +181,17 @@ export function PaperForm({ form, values = answerMap(form), change }) {
     if (b.p) return <p key={i} className={b.soft ? 'soft' : ''}><b>{b.p[0]}</b>{b.p[1]}</p>;
     if (b.field && b.list) return <ul key={i}>{b.list.map(option => {
       const value = values[b.field], selected = b.max ? (value || []).includes(option) : value === option;
-      return <li key={option}><label>{change ? <input type={b.max ? 'checkbox' : 'radio'} name={b.field} checked={selected} disabled={b.max && !selected && value.length >= b.max} onChange={() => change(b.field,b.max ? selected ? value.filter(x => x !== option) : [...value,option] : option)} /> : <Ck on={selected} />} {option}{option === 'Lainnya' && !change ? ': ………………' : ''}</label></li>;
+      return <li key={option}><label>{change ? <input type={b.max ? 'checkbox' : 'radio'} name={b.field} checked={selected} disabled={b.max && !selected && value.length >= b.max} onChange={() => change(b.field,b.max ? selected ? value.filter(x => x !== option) : [...value,option] : option)} /> : <Ck on={selected} />} {na(option)}{option === 'Lainnya' && !change ? ': ………………' : ''}</label></li>;
     })}</ul>;
-    if (b.list) return <ul key={i}>{b.list.map(x => <li key={x}><Ck /> {x}{x === 'Lainnya' ? ': ………………' : ''}</li>)}</ul>;
+    if (b.list) return <ul key={i}>{b.list.map(x => <li key={x}><Ck /> {na(x)}{x === 'Lainnya' ? ': ………………' : ''}</li>)}</ul>;
     if (b.line) return <p key={i}>{change ? <input name={b.field} aria-label={b.label} maxLength={100} value={values[b.field] || ''} onChange={e=>change(b.field,e.target.value)}/> : values[b.field] || b.line}</p>;
     if (b.box) return b.field && change ? <textarea key={i} name={b.field} maxLength={2000} aria-label={b.label || 'Hal yang perlu diperbaiki'} value={values[b.field]} onChange={e=>change(b.field,e.target.value)}/> : <div className="bx" key={i}>{values[b.field]}</div>;
     const t = b.table;
-    return <table key={i}><thead><tr>{t.head.map(h => <th key={h} className="l">{h}</th>)}{t.cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
+    return <table key={i}><thead><tr>{t.head.map(h => <th key={h} className="l">{h}</th>)}{t.cols.map(c => <th key={c}>{na(c)}</th>)}</tr></thead>
       <tbody>{t.rows.map((r, ri) => {
         const field = t.perItem || t.fields[ri];
         const value = t.perItem ? values[field]?.[ri] : values[field];
-        return <tr key={ri}>{r.map((c, ci) => <td key={ci} className="l">{c}</td>)}{t.cols.map(c => <td key={c}>{change ? <input type="radio" name={t.perItem ? field+'-'+ri : field} aria-label={(r.at(-1) || field)+' · '+c} checked={String(value)===c} onChange={()=>change(field,t.perItem ? values[field].map((v,j)=>ri===j?c:v) : c)}/> : <Ck on={String(value)===c} />}</td>)}</tr>;
+        return <tr key={ri}>{r.map((c, ci) => <td key={ci} className="l">{c}</td>)}{t.cols.map(c => <td key={c}>{change ? <input type="radio" name={t.perItem ? field+'-'+ri : field} aria-label={(r.at(-1) || field)+' · '+na(c)} checked={String(value)===c} onChange={()=>change(field,t.perItem ? values[field].map((v,j)=>ri===j?c:v) : c)}/> : <Ck on={String(value)===c} />}</td>)}</tr>;
       })}</tbody></table>;
   })}</div>;
 }
@@ -209,13 +209,13 @@ function wordHtml(form) {
     if (b.sign) return `<p style="margin-top:14pt">Hormat kami,<br><b>${esc(b.sign[0])}</b>, ${esc(b.sign[1])}</p>`;
     if (b.p) return `<p style="margin:0 0 6pt${b.soft ? ';color:#5a6b68' : ''}"><b>${esc(b.p[0])}</b>${esc(b.p[1] + (b.field ? (V[b.field] || DOT) : ''))}</p>`;
     if (b.list) {
-      const rows = flow(b.list).map(pair => `<tr>${pair.map(x => `<td style="padding:2px 4px;width:50%;vertical-align:top">${x ? (chosen(V, b.field, x, b.max) ? '&#9745; ' : '&#9744; ') + esc(x) + (x === 'Lainnya' ? ': ................' : '') : ''}</td>`).join('')}</tr>`);
+      const rows = flow(b.list).map(pair => `<tr>${pair.map(x => `<td style="padding:2px 4px;width:50%;vertical-align:top">${x ? (chosen(V, b.field, x, b.max) ? '&#9745; ' : '&#9744; ') + esc(na(x)) + (x === 'Lainnya' ? ': ................' : '') : ''}</td>`).join('')}</tr>`);
       return `<table style="width:100%;border-collapse:collapse;margin-bottom:8pt">${rows.join('')}</table>`;
     }
     if (b.line) return `<p>${esc(V[b.field] || b.line)}</p>`;
     if (b.box) return `<table style="width:100%;border-collapse:collapse;margin-bottom:8pt"><tr><td style="${td}height:70pt">${esc(V[b.field]) || '&nbsp;'}</td></tr></table>`;
     const t = b.table;
-    return `<table style="width:100%;border-collapse:collapse;margin-bottom:10pt"><tr>${t.head.map(h => `<th style="${td}background:#eaf2ef;text-align:left">${esc(h)}</th>`).join('')}${t.cols.map(c => `<th style="${td}background:#eaf2ef;text-align:center">${esc(c)}</th>`).join('')}</tr>${t.rows.map((r, ri) => `<tr>${r.map(c => `<td style="${td}">${esc(c)}</td>`).join('')}${t.cols.map(c => `<td style="${td}text-align:center">${cellOn(V, t, ri, c) ? '&#9745;' : '&#9744;'}</td>`).join('')}</tr>`).join('')}</table>`;
+    return `<table style="width:100%;border-collapse:collapse;margin-bottom:10pt"><tr>${t.head.map(h => `<th style="${td}background:#eaf2ef;text-align:left">${esc(h)}</th>`).join('')}${t.cols.map(c => `<th style="${td}background:#eaf2ef;text-align:center">${esc(na(c))}</th>`).join('')}</tr>${t.rows.map((r, ri) => `<tr>${r.map(c => `<td style="${td}">${esc(c)}</td>`).join('')}${t.cols.map(c => `<td style="${td}text-align:center">${cellOn(V, t, ri, c) ? '&#9745;' : '&#9744;'}</td>`).join('')}</tr>`).join('')}</table>`;
   }).join('');
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>Survei Kepuasan Pelanggan</title><!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View></w:WordDocument></xml><![endif]--><style>@page{size:A4;margin:2cm}body{font-family:Arial,sans-serif;font-size:10pt;color:#1b2f2e}</style></head><body>${body}</body></html>`;
 }
@@ -286,7 +286,7 @@ export async function pdf(form) {
     else if (b.list) {
       doc.setFontSize(9);
       const raw = b.list;
-      const lines = b.list.map(x => doc.splitTextToSize(safe(x + (x === 'Lainnya' ? ': ................' : '')), W / 2 - 9));
+      const lines = b.list.map(x => doc.splitTextToSize(safe(na(x) + (x === 'Lainnya' ? ': ................' : '')), W / 2 - 9));
       const n = Math.ceil(lines.length / 2);
       for (let r = 0; r < n; r++) {
         const h = Math.max(lines[r].length, lines[r + n]?.length || 1) * 4.2 + 1.4;
@@ -303,7 +303,7 @@ export async function pdf(form) {
       need(Math.min(10 + t.rows.length * 8, 90));
       autoTable(doc, {
         startY: y, margin: { left: M, right: M, top: 20, bottom: 18 },
-        head: t.head.length || t.cols.length ? [[...t.head, ...t.cols].map(safe)] : undefined,
+        head: t.head.length || t.cols.length ? [[...t.head, ...t.cols.map(na)].map(safe)] : undefined,
         body: t.rows.map(r => [...r.map(safe), ...t.cols.map(() => '')]),
         theme: 'grid', rowPageBreak: 'avoid', columnStyles: cs,
         styles: { font: 'helvetica', fontSize: 9, textColor: INK, lineColor: LINE, lineWidth: 0.2, cellPadding: 1.7, valign: 'middle', minCellHeight: 7.5 },

@@ -91,6 +91,7 @@ export default function userRoutes(pool) {
       if (purchasing_only) {
         await logActivity(req.user?.id || null, 'CREATE', 'PURCHASING_USER', newUser.id, `Menambahkan user Purchasing: ${newUser.name}`, { department: 'Purchasing', role_id: jabatan_id });
       }
+      delete newUser.password;
       res.status(201).json(newUser);
     } catch (err) {
       await client.query('ROLLBACK');
@@ -142,6 +143,7 @@ export default function userRoutes(pool) {
       if (purchasing_only) {
         await logActivity(req.user?.id || null, 'UPDATE', 'PURCHASING_USER', id, `Memperbarui user Purchasing: ${name}`, { department: 'Purchasing', role_id: jabatan_id });
       }
+      if (updatedUser) delete updatedUser.password;
       res.json(updatedUser);
     } catch (err) {
       await client.query('ROLLBACK');
@@ -171,6 +173,7 @@ export default function userRoutes(pool) {
     try {
       const result = await pool.query('UPDATE users SET is_active = $1 WHERE id = $2 RETURNING *', [is_active, id]);
       if (purchasing_only) await logActivity(req.user?.id || null, 'STATUS_CHANGE', 'PURCHASING_USER', id, `Mengubah status user Purchasing #${id} menjadi ${is_active ? 'Aktif' : 'Non-aktif'}`, { department: 'Purchasing', is_active });
+      if (result.rows[0]) delete result.rows[0].password;
       res.json(result.rows[0]);
     } catch (err) {
       res.status(500).json({ error: err.message });

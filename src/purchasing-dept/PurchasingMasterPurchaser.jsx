@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, Pencil, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import PurchasingLayout from './layout/PurchasingLayout';
 import { apiUrl } from '../api';
+import usePurchasingPermissions from './usePurchasingPermissions';
 
 async function readJson(response, endpoint) {
   const contentType = response.headers.get('content-type') || '';
@@ -16,6 +17,7 @@ const EXCLUDED_PURCHASER_KEYS = new Set(['IDA', 'ALIKA', 'ATHIYYAH FAADILAH', 'D
 const purchaserKey = (value) => String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
 
 export default function PurchasingMasterPurchaser() {
+  const { canCreate, canEdit } = usePurchasingPermissions('master_purchaser');
   const [rows, setRows] = useState([]);
   const [users, setUsers] = useState([]);
   const [sourceValues, setSourceValues] = useState([]);
@@ -86,6 +88,7 @@ export default function PurchasingMasterPurchaser() {
     setForm({ ...form, aliasesText: [...current, value].join('\n') });
   };
   const editPurchaser = (id) => {
+    if (!canEdit) return;
     const row = rows.find((item) => Number(item.id) === Number(id));
     if (!row) return;
     const aliases = (row.aliases || []).filter((alias) => alias.toLowerCase() !== row.nama.toLowerCase());
@@ -93,6 +96,7 @@ export default function PurchasingMasterPurchaser() {
     setIsFormOpen(true);
   };
   const mapSourceValue = async (value) => {
+    if (!canEdit) return;
     const target = rows.find((row) => String(row.id) === String(mappingTarget) && row.is_active);
     if (!target) { setError('Pilih purchaser aktif sebagai tujuan pemetaan.'); return; }
     const nextAliases = [...new Set([...(target.aliases || []), value])];
@@ -110,6 +114,7 @@ export default function PurchasingMasterPurchaser() {
   };
   const save = async (event) => {
     event.preventDefault();
+    if (form.id ? !canEdit : !canCreate) return;
     setSaving(true);
     setError('');
     try {
@@ -134,7 +139,7 @@ export default function PurchasingMasterPurchaser() {
           <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Master Purchaser</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">Atur siapa yang boleh muncul di Data PO. Satukan typo dan variasi nama menggunakan alias.</p>
         </div>
-        <button type="button" onClick={() => { setForm(EMPTY_FORM); setIsFormOpen(true); }} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800"><Plus size={16} />Tambah purchaser</button>
+        {canCreate && <button type="button" onClick={() => { setForm(EMPTY_FORM); setIsFormOpen(true); }} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800"><Plus size={16} />Tambah purchaser</button>}
       </section>
 
       {error && <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"><span>{error}</span><button aria-label="Tutup pesan" onClick={() => setError('')}><X size={17} /></button></div>}
@@ -153,7 +158,7 @@ export default function PurchasingMasterPurchaser() {
             return <details key={group.purchaser_id || 'unmapped'} className={`group rounded-xl border ${isUnmapped ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-white'}`}>
               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4 [&::-webkit-details-marker]:hidden">
                 <div className="flex min-w-0 items-center gap-2.5"><span className={`h-2 w-2 shrink-0 rounded-full ${isUnmapped ? 'bg-amber-500' : group.is_active ? 'bg-emerald-500' : 'bg-slate-400'}`} /><span className="truncate text-sm font-semibold text-slate-800">{group.group_name}</span>{group.user_name && <span className="hidden rounded-md bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500 sm:inline">Akun: {group.user_name}</span>}</div>
-                <div className="flex items-center gap-2"><span className="text-[11px] text-slate-500">{group.variants?.length || 0} ejaan</span><span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">{Number(group.po_count || 0).toLocaleString('id-ID')} PO</span>{group.purchaser_id && <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); editPurchaser(group.purchaser_id); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-50"><Pencil size={11} />Periksa / edit</button>}</div>
+                <div className="flex items-center gap-2"><span className="text-[11px] text-slate-500">{group.variants?.length || 0} ejaan</span><span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">{Number(group.po_count || 0).toLocaleString('id-ID')} PO</span>{canEdit && group.purchaser_id && <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); editPurchaser(group.purchaser_id); }} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-teal-700 hover:bg-teal-50"><Pencil size={11} />Periksa / edit</button>}</div>
               </summary>
               <div className="border-t border-inherit px-3 py-3 sm:px-4">{isUnmapped && <div className="mb-3 flex flex-col gap-2 rounded-lg border border-amber-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="text-xs font-semibold text-slate-700">Petakan ejaan yang benar</div><div className="mt-0.5 text-[11px] text-slate-500">Pilih purchaser resmi, lalu tekan petakan pada variasi yang sesuai.</div></div><select value={mappingTarget} onChange={(event) => setMappingTarget(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-teal-600"><option value="">Pilih purchaser aktif...</option>{rows.filter((row) => row.is_active).map((row) => <option key={row.id} value={row.id}>{row.nama}</option>)}</select></div>}<div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">{(group.variants || []).map((variant) => { const excluded = EXCLUDED_PURCHASER_KEYS.has(purchaserKey(variant.value)); const pending = mappingValue === variant.value; return <div key={variant.value} className="flex items-center justify-between gap-2 rounded-lg bg-white/80 px-2.5 py-2 text-xs"><span className="min-w-0 truncate text-slate-700" title={variant.value}>{variant.value}</span><span className="shrink-0 text-[10px] font-medium text-slate-400">{Number(variant.po_count || 0).toLocaleString('id-ID')} PO</span>{isUnmapped && (excluded ? <span className="shrink-0 rounded bg-slate-100 px-1.5 py-1 text-[9px] font-semibold text-slate-400">Dikecualikan</span> : <button type="button" disabled={!mappingTarget || Boolean(mappingValue)} onClick={() => mapSourceValue(variant.value)} className="shrink-0 rounded-md px-1.5 py-1 text-[10px] font-semibold text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:text-slate-300">{pending ? 'Memetakan...' : 'Petakan'}</button>)}</div>; })}</div>{isUnmapped && <p className="mt-3 text-[11px] text-amber-800">PO yang belum dipetakan tetap tersimpan tetapi tidak muncul di Data PO. Nama yang dikecualikan tidak dapat dipetakan dari sini.</p>}</div>
             </details>;
@@ -177,7 +182,7 @@ export default function PurchasingMasterPurchaser() {
           </div>
           {form.id && <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} className="h-4 w-4 rounded border-slate-300 accent-teal-700" />Izinkan purchaser ini tampil pada Data PO</label>}
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4"><button disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:cursor-wait disabled:opacity-60">{saving ? <RefreshCw size={15} className="animate-spin" /> : <Check size={15} />}{saving ? 'Menyimpan...' : form.id ? 'Simpan perubahan' : 'Simpan purchaser'}</button>{form.id && <button type="button" onClick={reset} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50">Batal</button>}</div>
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4"><button disabled={saving || (form.id ? !canEdit : !canCreate)} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:cursor-wait disabled:opacity-60">{saving ? <RefreshCw size={15} className="animate-spin" /> : <Check size={15} />}{saving ? 'Menyimpan...' : form.id ? 'Simpan perubahan' : 'Simpan purchaser'}</button>{form.id && <button type="button" onClick={reset} className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50">Batal</button>}</div>
       </form></div>}
     </div>
   </PurchasingLayout>;

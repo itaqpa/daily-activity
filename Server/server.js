@@ -23,6 +23,9 @@ import recoveryRoutes from './routes/recoveryRoutes.js';
 import industrialMappingRoutes from './routes/industrialMappingRoutes.js';
 import purchasingRoutes from './routes/purchasingRoutes.js';
 //test
+import { jagaHakAkses, jagaUser, wajibLogin } from './middleware/userAccess.js';
+import { JWT_SECRET } from './utils/jwtSecret.js';
+import { jagaUserPurchasing, simpanMatrixPurchasing } from './middleware/purchasingAccess.js';
 import { createAuthLogMiddleware } from './middleware/authLogMiddleware.js';
 import { getUserPermissionScope } from './utils/dataScopeHelper.js';
 
@@ -70,9 +73,6 @@ pool.connect(async (err, client, release) => {
   }
 });
 
-// Secret for JWT
-const JWT_SECRET = process.env.JWT_SECRET || 'rahasia_negara_aqpa';
-
 // Gunakan Middleware Global untuk Auth dan Log Aktivitas
 app.use(createAuthLogMiddleware(pool, JWT_SECRET));
 
@@ -94,7 +94,7 @@ app.post('/api/global-logs/page-view', async (req, res) => {
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.substring(7);
       try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'rahasia');
+        const decoded = jwt.verify(token, JWT_SECRET);
         userId = decoded.id;
         username = decoded.name || decoded.email || 'User';
       } catch (err) { }
@@ -118,9 +118,9 @@ app.post('/api/global-logs/page-view', async (req, res) => {
     const description = `Membuka halaman: ${title} (${url})`;
 
     await pool.query(
-      `INSERT INTO log_activity_all (user_id, username, action, module, description, ip_address, token_used) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [userId, username, action, module, description, cleanIp, token]
+      `INSERT INTO log_activity_all (user_id, username, action, module, description, ip_address) 
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [userId, username, action, module, description, cleanIp]
     );
 
     res.status(200).json({ success: true });
@@ -139,7 +139,7 @@ app.get('/api/global-logs', async (req, res) => {
     }
 
     let query = `
-      SELECT l.*, j.level as user_level, u.divisi_id
+      SELECT l.id, l.user_id, l.username, l.action, l.module, l.description, l.ip_address, l.created_at, j.level as user_level, u.divisi_id
       FROM log_activity_all l
       LEFT JOIN users u ON u.id = l.user_id
       LEFT JOIN jabatans j ON j.id = u.jabatan_id
@@ -365,7 +365,7 @@ app.post('/api/login', async (req, res) => {
     const user = result.rows[0];
 
     // Cek apakah user aktif
-    if (user.is_active === false) {
+    if (user.is_active === false || user.deleted_at) {
       return res.status(403).json({ message: 'Akun Anda telah dinonaktifkan. Silakan hubungi admin.' });
     }
 
@@ -383,11 +383,21 @@ app.post('/api/login', async (req, res) => {
       return res.status(401).json({ message: 'Password salah!' });
     }
 
+    // Tingkatkan password lama (plaintext) ke bcrypt saat login berhasil, sekali saja.
+    if (!(user.password && user.password.startsWith('$2'))) {
+      try {
+        const hashBaru = await bcrypt.hash(password, 10);
+        await pool.query('UPDATE users SET password = $1 WHERE id = $2', [hashBaru, user.id]);
+      } catch (errHash) {
+        console.warn('Gagal meng-hash ulang password lama:', errHash.message);
+      }
+    }
+
     // Generate JWT token
     const token = jwt.sign(
       { id: user.id, name: user.name, email: user.email, jabatan_id: user.jabatan_id },
       JWT_SECRET,
-      { expiresIn: '8h' }
+      { expiresIn: '5d' }
     );
 
     // Hilangkan field password sebelum dikirim ke frontend
@@ -500,14 +510,20 @@ app.get('/api/me', async (req, res) => {
     const user = result.rows[0];
     const { password: _, ...userData } = user;
 
-    res.json({ user: userData });
+    // Perpanjang sesi: terbitkan token baru tiap kali profil diambil selama login masih sah.
+    const tokenBaru = jwt.sign(
+      { id: user.id, name: user.name, email: user.email, jabatan_id: user.jabatan_id },
+      JWT_SECRET,
+      { expiresIn: '5d' }
+    );
+    res.json({ user: userData, token: tokenBaru });
   } catch (error) {
     console.error('Fetch me error:', error);
     res.status(500).json({ message: 'Terjadi kesalahan pada server' });
   }
 });
 
-app.get('/api/divisis', async (req, res) => {
+app.get('/api/divisis', wajibLogin(pool), async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM divisis ORDER BY id ASC');
     res.json(result.rows);
@@ -516,7 +532,7 @@ app.get('/api/divisis', async (req, res) => {
   }
 });
 
-app.get('/api/jabatans', async (req, res) => {
+app.get('/api/jabatans', wajibLogin(pool), async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM jabatans ORDER BY id ASC');
     res.json(result.rows);
@@ -526,10 +542,10 @@ app.get('/api/jabatans', async (req, res) => {
 });
 
 // Users API Route (Modular)
-app.use('/api/users', userRoutes(pool));
+app.use('/api/users', jagaUser(pool), jagaUserPurchasing(pool), userRoutes(pool));
 
 // Sales Team API
-app.get('/api/sales', async (req, res) => {
+app.get('/api/sales', wajibLogin(pool), async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT u.id, u.name, u.email, j.nama_jabatan,
@@ -562,6 +578,7 @@ app.post('/api/users/bulk', async (req, res) => {
       const { name, username, email, password, is_active, divisi_id, jabatan_id, additional_roles } = u;
 
       if (!username) continue; // Wajib ada username
+      const hashedPassword = password ? await bcrypt.hash(password, 10) : null;
 
       let userId;
       const existingUser = await pool.query('SELECT id FROM users WHERE username = $1 LIMIT 1', [username]);
@@ -573,7 +590,7 @@ app.post('/api/users/bulk', async (req, res) => {
 
         if (password) {
           queryStr += ', password=$7 WHERE username=$6 RETURNING id';
-          updateParams.push(password); // Catatan: Sebaiknya di-hash jika ada sistem hashing (bcrypt)
+          updateParams.push(hashedPassword);
         } else {
           queryStr += ' WHERE username=$6 RETURNING id';
         }
@@ -584,7 +601,7 @@ app.post('/api/users/bulk', async (req, res) => {
         // Insert user
         const inserted = await pool.query(
           'INSERT INTO users (name, username, email, password, is_active, divisi_id, jabatan_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
-          [name, username, email, password || 'password123', is_active !== undefined ? is_active : true, divisi_id || null, jabatan_id || null]
+          [name, username, email, hashedPassword || await bcrypt.hash('password123', 10), is_active !== undefined ? is_active : true, divisi_id || null, jabatan_id || null]
         );
         userId = inserted.rows[0].id;
       }
@@ -611,7 +628,7 @@ app.post('/api/users/bulk', async (req, res) => {
 });
 
 // Customers API
-app.get('/api/customers', async (req, res) => {
+app.get('/api/customers', wajibLogin(pool), async (req, res) => {
   try {
     const { sales_id } = req.query;
 
@@ -645,7 +662,7 @@ app.get('/api/customers', async (req, res) => {
   }
 });
 
-app.post('/api/customers', async (req, res) => {
+app.post('/api/customers', wajibLogin(pool), async (req, res) => {
   const { no_akun, nama_customer, site_kota, sales_ids, status, note } = req.body;
   try {
     await pool.query('BEGIN');
@@ -673,7 +690,7 @@ app.post('/api/customers', async (req, res) => {
   }
 });
 
-app.post('/api/customers/bulk', async (req, res) => {
+app.post('/api/customers/bulk', wajibLogin(pool), async (req, res) => {
   const customers = req.body;
   try {
     await pool.query('BEGIN');
@@ -728,7 +745,7 @@ app.post('/api/customers/bulk', async (req, res) => {
   }
 });
 
-app.put('/api/customers/:id', async (req, res) => {
+app.put('/api/customers/:id', wajibLogin(pool), async (req, res) => {
   const { id } = req.params;
   const { no_akun, nama_customer, site_kota, sales_ids, note } = req.body;
   try {
@@ -760,7 +777,7 @@ app.put('/api/customers/:id', async (req, res) => {
   }
 });
 
-app.delete('/api/customers/:id', async (req, res) => {
+app.delete('/api/customers/:id', wajibLogin(pool), async (req, res) => {
   const { id } = req.params;
   try {
     await pool.query('DELETE FROM customers WHERE id = $1', [id]);
@@ -770,7 +787,7 @@ app.delete('/api/customers/:id', async (req, res) => {
   }
 });
 
-app.put('/api/customers/:id/approve', async (req, res) => {
+app.put('/api/customers/:id/approve', wajibLogin(pool), async (req, res) => {
   const { id } = req.params;
   try {
     const custResult = await pool.query(
@@ -787,7 +804,7 @@ app.put('/api/customers/:id/approve', async (req, res) => {
 });
 
 // --- ACTIVITIES API ---
-app.get('/api/activities', async (req, res) => {
+app.get('/api/activities', wajibLogin(pool), async (req, res) => {
   try {
     let scopeRes = await getUserPermissionScope(pool, req.user, 'riwayat_aktivitas_view');
     if (scopeRes.scope === 'ALL' && !scopeRes.isSuperAdmin) {
@@ -1128,6 +1145,8 @@ app.delete('/api/activities/:id', async (req, res) => {
 // API MANAJEMEN HAK AKSES (PRIVILEGE)
 // ==========================================
 
+app.use('/api/permissions', jagaHakAkses(pool));
+
 // 1. Ambil semua master permissions
 app.get('/api/permissions', async (req, res) => {
   try {
@@ -1139,7 +1158,6 @@ app.get('/api/permissions', async (req, res) => {
 });
 
 // 2. Divisi Permissions (GET & POST)
-app.get('/api/debug-user/:email', async (req, res) => { const result = await pool.query('SELECT u.email, u.divisi_id, u.jabatan_id, j.nama_jabatan, d.nama_divisi, (SELECT json_agg(p.nama_permission) FROM (SELECT permission_id FROM divisi_permissions WHERE divisi_id = u.divisi_id UNION SELECT permission_id FROM jabatan_permissions WHERE jabatan_id = u.jabatan_id AND (divisi_id = u.divisi_id OR divisi_id IS NULL) AND (divisi_id = u.divisi_id OR divisi_id IS NULL) UNION SELECT jp.permission_id FROM user_additional_roles uar JOIN jabatan_permissions jp ON jp.jabatan_id = uar.jabatan_id WHERE uar.user_id = u.id AND (jp.divisi_id = u.divisi_id OR jp.divisi_id IS NULL) UNION SELECT permission_id FROM user_permissions WHERE user_id = u.id) all_perms JOIN permissions p ON p.id = all_perms.permission_id) as perms FROM users u LEFT JOIN jabatans j ON u.jabatan_id = j.id LEFT JOIN divisis d ON u.divisi_id = d.id WHERE u.email = ', [req.params.email]); res.json(result.rows[0]); });
 app.get('/api/permissions/divisi/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -1187,13 +1205,12 @@ app.get('/api/permissions/jabatan/:id', async (req, res) => {
 
 app.post('/api/permissions/jabatan/:id', async (req, res) => {
   const { id } = req.params;
-  const { permissions, items, divisi_id, purchasing_only } = req.body;
+  if (req.body?.purchasing_only) return simpanMatrixPurchasing(pool, req, res, 'role');
+  const { permissions, items, divisi_id } = req.body;
   // Mendukung items: [{ permission_id, data_scope }] atau fallback permissions: [id]
   try {
     await pool.query('BEGIN');
-    if (purchasing_only) {
-      await pool.query(`DELETE FROM jabatan_permissions jp USING permissions p WHERE jp.permission_id = p.id AND jp.jabatan_id = $1 AND jp.divisi_id = $2 AND p.nama_permission LIKE 'purchasing_%'`, [id, divisi_id]);
-    } else if (divisi_id) {
+    if (divisi_id) {
       await pool.query('DELETE FROM jabatan_permissions WHERE jabatan_id = $1 AND divisi_id = $2', [id, divisi_id]);
     } else {
       await pool.query('DELETE FROM jabatan_permissions WHERE jabatan_id = $1 AND divisi_id IS NULL', [id]);
@@ -1288,24 +1305,11 @@ app.get('/api/permissions/user/:id', async (req, res) => {
 
 app.post('/api/permissions/user/:id', async (req, res) => {
   const { id } = req.params;
-  const { permissions, items, purchasing_only } = req.body;
+  if (req.body?.purchasing_only) return simpanMatrixPurchasing(pool, req, res, 'user');
+  const { permissions, items } = req.body;
   try {
-    if (purchasing_only) {
-      const actor = await pool.query(`SELECT u.jabatan_id, u.role, j.nama_jabatan, d.nama_divisi FROM users u LEFT JOIN jabatans j ON j.id = u.jabatan_id LEFT JOIN divisis d ON d.id = u.divisi_id WHERE u.id = $1`, [req.user?.id || 0]);
-      const actorRow = actor.rows[0];
-      const actorRole = String(actorRow?.role || '').trim().toLowerCase();
-      const isSuperAdmin = Number(actorRow?.jabatan_id) === 1 || /super\s*admin/i.test(actorRow?.nama_jabatan || '') || ['admin', 'superadmin', 'super admin', 'super-admin'].includes(actorRole);
-      const isPurchasingAdmin = /admin/i.test(actorRow?.nama_jabatan || '') && /purchasing/i.test(actorRow?.nama_divisi || '');
-      if (!actorRow || (!isSuperAdmin && !isPurchasingAdmin)) {
-        return res.status(403).json({ error: 'Hanya Admin Purchasing yang dapat mengatur User Privilege Purchasing.' });
-      }
-    }
     await pool.query('BEGIN');
-    if (purchasing_only) {
-      await pool.query(`DELETE FROM user_permissions up USING permissions p WHERE up.permission_id = p.id AND up.user_id = $1 AND up.is_auto_assigned = false AND p.nama_permission LIKE 'purchasing_%'`, [id]);
-    } else {
-      await pool.query('DELETE FROM user_permissions WHERE user_id = $1 AND is_auto_assigned = false', [id]);
-    }
+    await pool.query('DELETE FROM user_permissions WHERE user_id = $1 AND is_auto_assigned = false', [id]);
     if (Array.isArray(items)) {
       for (let item of items) {
         const permId = typeof item === 'object' ? item.permission_id : item;
@@ -1334,17 +1338,17 @@ app.post('/api/permissions/user/:id', async (req, res) => {
     res.status(500).json({ error: 'Gagal memperbarui permission user' });
   }
 });
-app.use('/api/install-projects', installationProjectsRoutes);
-app.use('/api/install-project-v2', installProjectV2Routes);
-app.use('/api/manpower', manpowerRoutes(pool));
-app.use('/api/install-projects/manpower', manpowerRoutes(pool));
-app.use('/api/daily-progress', dailyProgressRoutes(pool));
-app.use('/api/cost-project', costProjectRoutes(pool));
-app.use('/api/report', reportRoutes(pool));
-app.use('/api/activity-logs', activityLogsRoutes);
-app.use('/api/survey-engine', surveyEngineRoutes(pool));
-app.use('/api/industrial-mapping', industrialMappingRoutes(pool));
-app.use('/api/recovery', recoveryRoutes(pool));
+app.use('/api/install-projects', wajibLogin(pool), installationProjectsRoutes);
+app.use('/api/install-project-v2', wajibLogin(pool), installProjectV2Routes);
+app.use('/api/manpower', wajibLogin(pool), manpowerRoutes(pool));
+app.use('/api/install-projects/manpower', wajibLogin(pool), manpowerRoutes(pool));
+app.use('/api/daily-progress', wajibLogin(pool), dailyProgressRoutes(pool));
+app.use('/api/cost-project', wajibLogin(pool), costProjectRoutes(pool));
+app.use('/api/report', wajibLogin(pool), reportRoutes(pool));
+app.use('/api/activity-logs', wajibLogin(pool), activityLogsRoutes);
+app.use('/api/survey-engine', wajibLogin(pool), surveyEngineRoutes(pool));
+app.use('/api/industrial-mapping', wajibLogin(pool), industrialMappingRoutes(pool));
+app.use('/api/recovery', wajibLogin(pool), recoveryRoutes(pool));
 app.use('/api/purchasing', purchasingRoutes(pool));
 app.use('/api/survey-kepuasan', surveyRoutes(pool));
 

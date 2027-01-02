@@ -24,6 +24,8 @@ export function AuthProvider({ children }) {
         const data = await response.json();
         setUser(data.user);
         localStorage.setItem('user', JSON.stringify(data.user)); // update cache
+        // Token baru memperpanjang sesi selama aplikasi dipakai (maks 5 hari menganggur).
+        if (data.token) localStorage.setItem('token', data.token);
         return data.user;
       } else if (response.status === 401) {
         // Hanya hapus jika server secara eksplisit mengembalikan 401 Unauthorized (token invalid/expired)
@@ -41,6 +43,10 @@ export function AuthProvider({ children }) {
   // Initial load / background refresh
   useEffect(() => {
     refreshUser();
+    // Setiap aplikasi kembali dibuka, perpanjang sesi selama token masih sah.
+    const saatTampil = () => { if (document.visibilityState === 'visible') refreshUser(); };
+    document.addEventListener('visibilitychange', saatTampil);
+    return () => document.removeEventListener('visibilitychange', saatTampil);
   }, []);
 
   // Update user in state and localStorage

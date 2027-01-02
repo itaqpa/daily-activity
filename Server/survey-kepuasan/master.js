@@ -2,6 +2,7 @@ import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { EventEmitter } from 'node:events';
 import jwt from 'jsonwebtoken';
+import {JWT_SECRET} from '../utils/jwtSecret.js';
 import { Router } from 'express';
 import { randomBytes, randomUUID, randomInt, createHash } from 'node:crypto';
 
@@ -12,6 +13,7 @@ const notifyChange = () => surveyBus.emit('change', Date.now());
 import { legacyQuestions, cleanQuestions, validateAnswers, withQuestions, FACTORS } from './questions.js';
 import { surveyAccess } from './access.js';
 import { loadSales, syncSales, salesSyncInfo, closePeriod, startAutoCutoff } from './salesSource.js';
+import { startSalesNats, salesNatsStatus } from './salesNats.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const LINK_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -32,8 +34,11 @@ const norm = name => String(name||'').toLowerCase().replace(/\s+/g,' ').trim();
 // Data yang belum ditutup periodenya: hanya untuk daftar Form survei (tanpa aksi), tidak ikut ringkasan.
 // Triwulan belum cut off mengikuti tanggal kirim aktual saja (tanpa estimasi), seperti penutupan.
 function openGroups(rows) {
-  const quarterOf = d => { const s = String(d || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.slice(0, 4) + ' T' + Math.ceil(Number(s.slice(5, 7)) / 3) : null; };
-  return grouped(rows.filter(r => !r.period).map(r => ({ ...r, period: quarterOf(r.tgl_pengiriman) || 'BELUM' }))).map(g => ({ ...g, period: g.period === 'BELUM' ? null : g.period, open: true, status: 'Belum cut off' }));
+  // Semua SO belum cut off milik customer sama digabung jadi 1 baris "Belum cut off",
+  // apapun tanggal pengirimannya. Begitu cut off, baru dipecah per triwulan.
+  const today = new Date().toISOString().slice(0, 10);
+  // Hanya SO yang sudah DO (tgl_pengiriman terisi dan sudah lewat) yang muncul. Belum DO = customer belum terima, belum bisa dinilai.
+  return grouped(rows.filter(r => !r.period && r.tgl_pengiriman && String(r.tgl_pengiriman).slice(0,10) <= today).map(r => ({ ...r, period: 'OPEN' }))).map(g => ({ ...g, period: null, open: true, status: 'Belum cut off' }));
 }
 function grouped(rows) {
   const groups = new Map();
@@ -103,16 +108,36 @@ function averageAnswers(questions, allResponses) {
   }
   return { v: 2, a: merged };
 }
-async function addResponse(pool, formId, answers, source, questions, db=pool) {
-  await db.query('INSERT INTO kepuasan_responses(form_id,answers,source) VALUES($1,$2,$3)', [formId, answers, source]);
+async function addResponse(pool, formId, answers, source, questions, db=pool, sales=null) {
+  await db.query('INSERT INTO kepuasan_responses(form_id,answers,source,sales) VALUES($1,$2,$3,$4)', [formId, answers, source, sales]);
   const { rows } = await db.query('SELECT answers FROM kepuasan_responses WHERE form_id=$1 ORDER BY id', [formId]);
   const all = rows.map(r => typeof r.answers === 'string' ? JSON.parse(r.answers) : r.answers);
   const averaged = averageAnswers(questions, all);
   await db.query('UPDATE kepuasan_forms SET answers=$1,source=$2,submitted_at=now(),response_count=$3 WHERE id=$4', [averaged, source, all.length, formId]);
   return all.length;
 }
+// Satu customer bisa punya beberapa sales: form tetap satu, tetapi link dan jawabannya dicatat per sales.
+const salesOf=f=>[...new Set(String(f?.sales||'').split(', ').filter(Boolean))];
+// Hanya baris milik sales yang boleh dilihat; tanpa sales = berlaku untuk seluruh form. null = semua.
+const bySales=n=>'($'+n+'::text[] IS NULL OR sales IS NULL OR sales=ANY($'+n+'::text[]))';
+// Hasil per sales untuk laporan. Form lama yang jawabannya belum dicatat per sales dibiarkan utuh.
+function splitSales(f,responses,vis){
+  const names=salesOf(f);
+  if(names.length<2)return f;
+  const rows=responses.filter(r=>!r.sales||!vis||vis.has(r.sales)),shared=rows.filter(r=>!r.sales);
+  const part=(sales,list)=>({sales,answers:averageAnswers(f.questions,list.map(r=>r.answers)),submitted_at:list.at(-1)?.submitted_at||null,response_count:list.length});
+  const out=rows.length<responses.length?{...f,...part(f.sales,rows)}:{...f};
+  if(shared.length&&!f.link_tagged&&!rows.some(r=>r.sales))return out;
+  out.by_sales=names.filter(n=>!vis||vis.has(n)).map(n=>part(n,rows.filter(r=>r.sales===n)));
+  if(shared.length)out.by_sales.push(part(f.sales,shared));
+  return out;
+}
+// Satu link berlaku 1 bulan sejak dibuat. LEAST juga membatasi link lama yang tersimpan tanpa batas waktu.
+const linkExpiry=(a='')=>"LEAST("+a+"expires_at,"+a+"created_at+interval '1 month')";
+const LIVE='used_at IS NULL AND revoked_at IS NULL AND '+linkExpiry()+'>now()';
 export function surveyRoutes(pool) {
   startAutoCutoff(pool);
+  startSalesNats(pool);
   const r=Router();
   r.use((req,res,next)=>{res.set('Cache-Control','private, no-store');next()});
   const fields='f.id,f.so,f.customer_no,f.period,f.customer,f.items,f.version,f.sales,f.response_count,t.aspects,t.questions';
@@ -121,18 +146,19 @@ export function surveyRoutes(pool) {
     const {token,answers}=req.body;
     if(typeof token!=='string'|| !/^[A-Za-z0-9 _.\-]{3,100}$/.test(token)) return res.sendStatus(404);
     const digests=[...new Set([hash(token),hash(token.toUpperCase())])];
-    const {rows:[f]}=await pool.query('SELECT '+fields+',l.id AS link_id FROM kepuasan_form_links l JOIN kepuasan_forms f ON f.id=l.form_id JOIN kepuasan_templates t ON t.version=f.version WHERE l.token_hash=ANY($1) AND l.used_at IS NULL AND l.revoked_at IS NULL',[digests]);
+    const {rows:[f]}=await pool.query('SELECT '+fields+',l.id AS link_id,l.sales AS link_sales,'+linkExpiry('l.')+'<=now() AS link_expired FROM kepuasan_form_links l JOIN kepuasan_forms f ON f.id=l.form_id JOIN kepuasan_templates t ON t.version=f.version WHERE l.token_hash=ANY($1) AND l.used_at IS NULL AND l.revoked_at IS NULL',[digests]);
     if(!f) return res.status(410).json({error:'Tautan sudah digunakan atau tidak aktif.'});
+    if(f.link_expired) return res.status(410).json({error:'Masa berlaku tautan ini (1 bulan) sudah habis. Silakan minta tautan baru kepada AQPA Indonesia.'});
     const form=withQuestions(f);
-    if(answers===undefined) return res.json({period:f.period,customer:f.customer,sales:f.sales,items:f.items,version:f.version,questions:form.questions});
+    if(answers===undefined) return res.json({period:f.period,customer:f.customer,sales:f.link_sales||f.sales,items:f.items,version:f.version,questions:form.questions});
     const clean=validateAnswers(form.questions,f.items,answers);
     if(!clean) return res.status(400).json({error:'Periksa kembali kelengkapan jawaban.'});
     const client=await pool.connect();
     try{
       await client.query('BEGIN');
-      const claimed=await client.query('UPDATE kepuasan_form_links SET used_at=now() WHERE id=$1 AND used_at IS NULL AND revoked_at IS NULL RETURNING id',[f.link_id]);
-      if(!claimed.rowCount){await client.query('ROLLBACK');return res.status(410).json({error:'Tautan ini sudah digunakan atau tidak aktif. Minta tautan baru kepada admin.'})}
-      const count=await addResponse(pool,f.id,clean,'Publik',form.questions,client);
+      const claimed=await client.query('UPDATE kepuasan_form_links SET used_at=now() WHERE id=$1 AND '+LIVE+' RETURNING id',[f.link_id]);
+      if(!claimed.rowCount){await client.query('ROLLBACK');return res.status(410).json({error:'Tautan ini sudah digunakan, tidak aktif, atau masa berlakunya habis. Minta tautan baru kepada admin.'})}
+      const count=await addResponse(pool,f.id,clean,'Publik',form.questions,client,f.link_sales);
       await client.query('COMMIT');
       notifyChange();
       return res.json({ok:true,responseCount:count});
@@ -141,7 +167,7 @@ export function surveyRoutes(pool) {
   });
   // Realtime: kirim event saat data berubah. Auth lewat token query karena EventSource tak bisa kirim header.
   r.get('/stream',(req,res)=>{
-    try{jwt.verify(String(req.query.token||''),process.env.JWT_SECRET||'rahasia_negara_aqpa')}catch{return res.sendStatus(401)}
+    try{jwt.verify(String(req.query.token||''),JWT_SECRET)}catch{return res.sendStatus(401)}
     res.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
     res.flushHeaders?.();
     res.write('retry: 5000\n\n');
@@ -210,6 +236,12 @@ export function surveyRoutes(pool) {
     if(vis===null)return true;
     return String(f.sales||'').split(', ').some(n=>vis.has(n));
   };
+  // Sales yang link dan jawabannya boleh dilihat pengguna (null = semua)
+  const salesScope=async req=>{
+    if(req.surveyAdmin||req.survey.createAll)return null;
+    const vis=await visibleSales(req);
+    return vis&&[...vis];
+  };
   // Middleware untuk route /forms/:id/...: form harus ada dan terlihat oleh pengguna
   const formVisible=async(req,res,next)=>{
     try{
@@ -227,13 +259,14 @@ export function surveyRoutes(pool) {
   r.get('/master',async(req,res)=>{
     await ensureSettings;
     const admin=req.surveyAdmin;
-    let master,owners={},accounts,forms,templates=[],activePeriod,sync,cutoffs,lockedBefore;
+    let vis,master,owners={},accounts,forms,templates=[],activePeriod,sync,cutoffs,lockedBefore;
     try{
+      vis=admin?null:await visibleSales(req);
       const promises=[
         loadSales(pool),
         pool.query('SELECT sales,user_id FROM kepuasan_demo_owners'),
         pool.query("SELECT u.id,u.name FROM users u JOIN divisis d ON d.id=u.divisi_id WHERE d.kode_divisi='SLS' ORDER BY u.name"),
-        pool.query("SELECT "+fields+",f.answers,f.source,f.submitted_at,l.token,l.used_at AS link_used_at,l.revoked_at AS link_revoked_at,COALESCE(lc.link_total,0)::int AS link_total,COALESCE(lc.link_unsent,0)::int AS link_unsent,COALESCE(lc.link_waiting,0)::int AS link_waiting,COALESCE(lc.link_reminder,0)::int AS link_reminder,COALESCE(lc.link_filled,0)::int AS link_filled,COALESCE(lc.link_inactive,0)::int AS link_inactive FROM kepuasan_forms f JOIN kepuasan_templates t ON t.version=f.version LEFT JOIN LATERAL (SELECT COUNT(*) AS link_total,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND message_sent_at IS NULL) AS link_unsent,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND message_sent_at IS NOT NULL AND (message_reminder_at IS NULL OR message_reminder_at>now())) AS link_waiting,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NULL AND message_reminder_at<=now()) AS link_reminder,COUNT(*) FILTER (WHERE used_at IS NOT NULL) AS link_filled,COUNT(*) FILTER (WHERE used_at IS NULL AND revoked_at IS NOT NULL) AS link_inactive FROM kepuasan_form_links WHERE form_id=f.id) lc ON true LEFT JOIN LATERAL (SELECT token,used_at,revoked_at FROM kepuasan_form_links WHERE form_id=f.id ORDER BY created_at DESC,id DESC LIMIT 1) l ON true ORDER BY f.so,f.period"),
+        pool.query("SELECT "+fields+",f.answers,f.source,f.submitted_at,l.token,l.used_at AS link_used_at,l.revoked_at AS link_revoked_at,l.link_expires_at,COALESCE(lc.link_total,0)::int AS link_total,COALESCE(lc.link_unsent,0)::int AS link_unsent,COALESCE(lc.link_waiting,0)::int AS link_waiting,COALESCE(lc.link_reminder,0)::int AS link_reminder,COALESCE(lc.link_filled,0)::int AS link_filled,COALESCE(lc.link_inactive,0)::int AS link_inactive,COALESCE(lc.link_tagged,0)::int AS link_tagged FROM kepuasan_forms f JOIN kepuasan_templates t ON t.version=f.version LEFT JOIN LATERAL (SELECT COUNT(*) AS link_total,COUNT(*) FILTER (WHERE "+LIVE+" AND message_sent_at IS NULL) AS link_unsent,COUNT(*) FILTER (WHERE "+LIVE+" AND message_sent_at IS NOT NULL AND (message_reminder_at IS NULL OR message_reminder_at>now())) AS link_waiting,COUNT(*) FILTER (WHERE "+LIVE+" AND message_reminder_at<=now()) AS link_reminder,COUNT(*) FILTER (WHERE used_at IS NOT NULL) AS link_filled,COUNT(*) FILTER (WHERE used_at IS NULL AND NOT ("+LIVE+")) AS link_inactive,COUNT(*) FILTER (WHERE sales IS NOT NULL) AS link_tagged FROM kepuasan_form_links WHERE form_id=f.id AND "+bySales(1)+") lc ON true LEFT JOIN LATERAL (SELECT token,used_at,revoked_at,"+linkExpiry()+" AS link_expires_at FROM kepuasan_form_links WHERE form_id=f.id AND "+bySales(1)+" ORDER BY created_at DESC,id DESC LIMIT 1) l ON true ORDER BY f.so,f.period",[vis&&[...vis]]),
         pool.query("SELECT value FROM kepuasan_settings WHERE key='active_period'"),
         ...(admin?[
           pool.query('SELECT * FROM kepuasan_templates ORDER BY version DESC'),
@@ -249,6 +282,13 @@ export function surveyRoutes(pool) {
       for(const a of ownersResult.rows)owners[a.sales]=String(a.user_id);
       accounts=accountsResult.rows;
       forms=formsResult.rows.map(withQuestions);
+      const shared=forms.filter(f=>salesOf(f).length>1).map(f=>f.id);
+      if(shared.length){
+        const {rows}=await pool.query('SELECT form_id,sales,answers,submitted_at FROM kepuasan_responses WHERE form_id=ANY($1::uuid[]) ORDER BY id',[shared]);
+        const byForm=new Map();
+        for(const x of rows){if(!byForm.has(x.form_id))byForm.set(x.form_id,[]);byForm.get(x.form_id).push(x)}
+        forms=forms.map(f=>splitSales(f,byForm.get(f.id)||[],vis));
+      }
       activePeriod=settingsResult.rows[0]?.value||null;
       if(admin){templates=extra[0].rows.map(withQuestions);sync=extra[1];cutoffs=extra[2].rows}
       else{const r=extra[0]?.rows[0];templates=r?[withQuestions(r)]:[]}
@@ -258,7 +298,6 @@ export function surveyRoutes(pool) {
     const accountMap=new Map(accounts.map(a=>[norm(a.name),String(a.id)]));
     for(const name of salesNames){const id=accountMap.get(norm(name));if(id)autoOwners[name]=id}
     const ownerOf=name=>owners[name]??autoOwners[name];
-    const vis=admin?null:await visibleSales(req);
     const summary=grouped(admin?master:master.filter(x=>vis.has(x.nama_salesman)));
     const formMap=new Map(forms.map(f=>[f.customer_no+'/'+f.period,f]));
     for(const row of summary){
@@ -269,7 +308,7 @@ export function surveyRoutes(pool) {
     const ownForms=admin?forms:forms.filter(f=>summaryKeys.has(f.customer_no+'/'+f.period));
     const activeTemplate=templates[0]||null;
     const open=openGroups(admin?master:master.filter(x=>vis.has(x.nama_salesman)));
-    await sendJson(req,res,{open,admin,can:req.survey.can,scope:req.survey.scope,activePeriod,lockedBefore,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync,cutoffs})});
+    await sendJson(req,res,{open,admin,can:req.survey.can,scope:req.survey.scope,activePeriod,lockedBefore,activeVersion:activeTemplate?.version,activeQuestions:activeTemplate?.questions||[],user:req.surveyUser,summary,forms:ownForms,source:'akurasi',...(admin&&{templates,factors,accounts,owners,autoOwners,salesNames,sync:{...sync,nats:salesNatsStatus()},cutoffs})});
   });
   async function coverageRows(req){
     let f={};try{f=JSON.parse(req.query.f||'{}')}catch{}
@@ -293,7 +332,7 @@ export function surveyRoutes(pool) {
     try{const vis=await visibleSales(req,req.survey.dataSurveyScope),rows=await loadSales(pool);await sendJson(req,res,{rows:vis?rows.filter(x=>vis.has(x.nama_salesman)):rows})}catch(e){console.error('survey sales source:',e.message);sourceError(res)}
   });
   r.delete('/forms/:id/links/:linkId',need('form','delete'),formVisible,async(req,res)=>{
-    const result=await pool.query('UPDATE kepuasan_form_links SET revoked_at=now() WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id',[req.params.linkId,req.params.id]);
+    const result=await pool.query('UPDATE kepuasan_form_links SET revoked_at=now() WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL AND '+bySales(3)+' RETURNING id',[req.params.linkId,req.params.id,await salesScope(req)]);
     if(result.rowCount)notifyChange();
     res.sendStatus(result.rowCount?200:404);
   });
@@ -361,16 +400,24 @@ export function surveyRoutes(pool) {
     if(!g)return res.sendStatus(404);
     if(!(await canTouchForm(req,g)))return res.sendStatus(403);
     {const error=await lockedError(g.period);if(error)return res.status(409).json({error})}
+    // Customer dengan beberapa sales: link harus jelas untuk sales yang mana.
+    let sales=null;
+    if(salesOf(g).length>1){
+      const scope=await salesScope(req),names=salesOf(g).filter(n=>!scope||scope.includes(n));
+      sales=req.body?.sales||(names.length===1?names[0]:null);
+      if(!sales)return res.status(400).json({error:'Customer ini punya beberapa sales. Pilih dulu link ini untuk sales siapa.'});
+      if(!names.includes(sales))return res.status(400).json({error:'Sales yang dipilih tidak ada di form ini.'});
+    }
     for(let attempt=0;attempt<30;attempt++){
       const code=randomLinkCode();
       const token=String(g.customer_no).trim().toUpperCase()+'-'+String(g.period).slice(2,4)+String(g.period).slice(-1)+'-'+code;
       const client=await pool.connect();
       try{
         await client.query('BEGIN');
-        await client.query("INSERT INTO kepuasan_form_links(form_id,token_hash,token,link_code,expires_at,created_by) VALUES($1,$2,$3,$4,'infinity',$5)",[req.params.id,hash(token),token,code,req.user.id]);
+        await client.query("INSERT INTO kepuasan_form_links(form_id,token_hash,token,link_code,expires_at,created_by,sales) VALUES($1,$2,$3,$4,now()+interval '1 month',$5,$6)",[req.params.id,hash(token),token,code,req.user.id,sales]);
         await client.query('COMMIT');
         notifyChange();
-        return res.json({token,code});
+        return res.json({token,code,sales});
       }catch(e){await client.query('ROLLBACK').catch(()=>{});if(e.code!=='23505')throw e}
       finally{client.release()}
     }
@@ -378,14 +425,14 @@ export function surveyRoutes(pool) {
   });
   r.post('/forms/:id/token',need('form','create'),async(req,res)=>{
     {const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);if(!(await canTouchForm(req,g)))return res.sendStatus(403)}
-    const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_form_links WHERE form_id=$1 AND used_at IS NULL AND revoked_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1',[req.params.id]);
+    const {rows:[f]}=await pool.query('SELECT token FROM kepuasan_form_links WHERE form_id=$1 AND '+LIVE+' AND '+bySales(2)+' ORDER BY created_at DESC,id DESC LIMIT 1',[req.params.id,await salesScope(req)]);
     res.json({token:f?.token||null});
   });
   r.get('/forms/:id/links',formVisible,async(req,res)=>{
     const {rows:[g]}=await pool.query('SELECT sales FROM kepuasan_forms WHERE id=$1',[req.params.id]);
     if(!g)return res.sendStatus(404);
     if(!req.surveyAdmin&&!(await canTouchForm(req,g)))return res.sendStatus(403);
-    const {rows}=await pool.query("SELECT id,token,link_code,created_at,used_at,revoked_at,message_sent_at,message_reminder_at,message_phone,CASE WHEN used_at IS NOT NULL THEN 'used' WHEN revoked_at IS NOT NULL THEN 'revoked' ELSE 'active' END AS status FROM kepuasan_form_links WHERE form_id=$1 ORDER BY created_at DESC,id DESC",[req.params.id]);
+    const {rows}=await pool.query("SELECT id,token,link_code,sales,created_at,"+linkExpiry()+" AS expires_at,used_at,revoked_at,message_sent_at,message_reminder_at,message_phone,CASE WHEN used_at IS NOT NULL THEN 'used' WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN "+linkExpiry()+"<=now() THEN 'expired' ELSE 'active' END AS status FROM kepuasan_form_links WHERE form_id=$1 AND "+bySales(2)+" ORDER BY created_at DESC,id DESC",[req.params.id,await salesScope(req)]);
     res.json({links:rows});
   });
   r.post('/forms/:id/links/:linkId/message-sent',need('form','edit'),formVisible,async(req,res)=>{
@@ -395,13 +442,13 @@ export function surveyRoutes(pool) {
     const digits=String(req.body?.phone||'').replace(/\D/g,'');
     if(digits&&(digits.length<9||digits.length>15))return res.status(400).json({error:'Nomor WhatsApp tidak valid.'});
     const phone=digits?digits.replace(/^0/,'62'):null;
-    const {rows:[link]}=await pool.query("UPDATE kepuasan_form_links SET message_sent_at=now(),message_reminder_at=now()+interval '7 days',message_phone=COALESCE($3,message_phone) WHERE id=$1 AND form_id=$2 AND used_at IS NULL AND revoked_at IS NULL RETURNING id,message_sent_at,message_reminder_at,message_phone",[req.params.linkId,req.params.id,phone]);
+    const {rows:[link]}=await pool.query("UPDATE kepuasan_form_links SET message_sent_at=now(),message_reminder_at=now()+interval '7 days',message_phone=COALESCE($3,message_phone) WHERE id=$1 AND form_id=$2 AND "+LIVE+" AND "+bySales(4)+" RETURNING id,message_sent_at,message_reminder_at,message_phone",[req.params.linkId,req.params.id,phone,await salesScope(req)]);
     if(!link)return res.status(409).json({error:'Link sudah tidak aktif. Pengingat tidak dapat dijadwalkan.'});
     notifyChange();
     res.json({ok:true,...link});
   });
   r.get('/forms/:id/input',need('form','create'),async(req,res)=>{
-    const {rows:[f]}=await pool.query('SELECT '+fields+',l.token'+tables+'LEFT JOIN LATERAL (SELECT token FROM kepuasan_form_links WHERE form_id=f.id AND used_at IS NULL AND revoked_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1) l ON true WHERE f.id=$1',[req.params.id]);
+    const {rows:[f]}=await pool.query('SELECT '+fields+',l.token'+tables+'LEFT JOIN LATERAL (SELECT token FROM kepuasan_form_links WHERE form_id=f.id AND '+LIVE+' AND '+bySales(2)+' ORDER BY created_at DESC,id DESC LIMIT 1) l ON true WHERE f.id=$1',[req.params.id,await salesScope(req)]);
     if(!f)return res.sendStatus(404);
     if(!(await canTouchForm(req,f)))return res.sendStatus(403);
     if(f.token)return res.json({token:f.token});
@@ -412,7 +459,7 @@ export function surveyRoutes(pool) {
     const {rows:[f]}=await pool.query('SELECT '+fields+tables+'WHERE f.id=$1',[req.params.id]);
     if(!f)return res.sendStatus(404);
     if(!req.surveyAdmin&&!(await canTouchForm(req,f)))return res.sendStatus(403);
-    const {rows}=await pool.query('SELECT id,answers,source,submitted_at FROM kepuasan_responses WHERE form_id=$1 ORDER BY id',[req.params.id]);
+    const {rows}=await pool.query('SELECT id,answers,source,submitted_at,sales FROM kepuasan_responses WHERE form_id=$1 AND '+bySales(2)+' ORDER BY id',[req.params.id,await salesScope(req)]);
     res.json({responses:rows,questions:withQuestions(f).questions,items:f.items});
   });
   r.post('/forms/:id/share',formVisible,async(req,res)=>{
@@ -424,7 +471,7 @@ export function surveyRoutes(pool) {
     const buffer=Buffer.from(match[1],'base64');
     if(!buffer.length||buffer.length>15*1024*1024)return res.status(413).json({error:'Ukuran gambar tidak sesuai.'});
     const responseId=req.body?.responseId?Number(req.body.responseId):null;
-    if(responseId){const {rows:[ok]}=await pool.query('SELECT 1 FROM kepuasan_responses WHERE id=$1 AND form_id=$2',[responseId,req.params.id]);if(!ok)return res.sendStatus(404)}
+    if(responseId){const {rows:[ok]}=await pool.query('SELECT 1 FROM kepuasan_responses WHERE id=$1 AND form_id=$2 AND '+bySales(3),[responseId,req.params.id,await salesScope(req)]);if(!ok)return res.sendStatus(404)}
     // Satu gambar per form dan responden: dibuka ulang tidak menambah baris baru.
     const {rows:[existing]}=await pool.query('SELECT id FROM kepuasan_feedback_images WHERE form_id=$1 AND response_id IS NOT DISTINCT FROM $2 ORDER BY created_at DESC LIMIT 1',[req.params.id,responseId]);
     const id=existing?.id||randomBytes(18).toString('base64url');
@@ -436,7 +483,8 @@ export function surveyRoutes(pool) {
     const form=withQuestions(f),clean=f&&validateAnswers(form.questions,f.items,req.body.answers);
     if(!clean)return res.sendStatus(400);
     if(!(await canTouchForm(req,f)))return res.sendStatus(403);
-    const count=await addResponse(pool,f.id,clean,'Manual',form.questions);
+    const scope=await salesScope(req),names=salesOf(f).filter(n=>!scope||scope.includes(n));
+    const count=await addResponse(pool,f.id,clean,'Manual',form.questions,pool,salesOf(f).length>1&&names.length===1?names[0]:null);
     notifyChange();
     res.json({ok:true,responseCount:count});
   });

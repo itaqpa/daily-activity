@@ -14,7 +14,7 @@ export default function Step1ProjectDetails({ data, updateData }) {
       try {
         const response = await fetch(apiUrl('/users'));
         const result = await response.json();
-        setUsers(result);
+        setUsers(Array.isArray(result) ? result : []);
       } catch (error) {
         console.error('Error fetching users:', error);
       }

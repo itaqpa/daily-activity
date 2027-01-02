@@ -79,6 +79,8 @@ import DataSurveyor from './master-admin/surveyor/DataSurveyor';
 import FormSurveyProductPage from './survey-product/formsurveyproduct/FormSurveyProductPage';
 
 function ProtectedRoute() {
+  // Ikut dirender ulang saat sesi dihapus, supaya langsung kembali ke halaman login.
+  useAuth();
   const token = localStorage.getItem('token');
   if (!token) {
     return <Navigate to="/" replace />;
@@ -86,7 +88,7 @@ function ProtectedRoute() {
   return <Outlet />;
 }
 
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import ModuleGuard from './components/layouts/commons/ModuleGuard';
 
 function App() {

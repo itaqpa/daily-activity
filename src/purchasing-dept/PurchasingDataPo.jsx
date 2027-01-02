@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Funnel, RefreshCw, Search } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Funnel, RefreshCw, Search } from 'lucide-react';
 import PurchasingLayout from './layout/PurchasingLayout';
 import { apiUrl } from '../api';
+import usePurchasingPermissions from './usePurchasingPermissions';
 
 const COLUMNS = [
   { key: 'no', label: 'No', className: 'w-12 text-center' },
@@ -25,7 +26,20 @@ const COLUMNS = [
 ];
 
 
-const STATUS_OPTIONS = ['Menunggu', 'Diproses', 'Ditutup'];
+const STATUS_OPTIONS = ['Mengantri', 'Menunggu', 'Diproses', 'Diterima', 'Ditutup'];
+const PAGE_SIZES = [25, 50, 100, 200];
+
+const buildPoParams = ({ page, limit, search, status, sortConfig, selectedFilters }) => {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (search.trim()) params.set('search', search.trim());
+  if (status) params.set('status', status);
+  if (sortConfig.column && sortConfig.direction) {
+    params.set('sort_by', sortConfig.column);
+    params.set('sort_dir', sortConfig.direction);
+  }
+  if (Object.keys(selectedFilters).length) params.set('filters', JSON.stringify(selectedFilters));
+  return params;
+};
 
 const formatTanggal = (value) => {
   if (!value) return '-';
@@ -74,6 +88,7 @@ const formatRupiah = (value) => {
 const STATUS_STYLES = {
   menunggu: 'bg-slate-100 text-slate-600 border-slate-200',
   diproses: 'bg-amber-50 text-amber-700 border-amber-200',
+  diterima: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   ditutup: 'bg-slate-100 text-slate-600 border-slate-200',
   cancelled: 'bg-red-50 text-red-700 border-red-200',
   canceled: 'bg-red-50 text-red-700 border-red-200'
@@ -82,15 +97,24 @@ const STATUS_STYLES = {
 const getStatusStyle = (status) => STATUS_STYLES[String(status || '').toLowerCase()] || 'bg-slate-50 text-slate-600 border-slate-200';
 
 export default function PurchasingDataPo() {
+  const { canSync, canExport } = usePurchasingPermissions('data_po');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [exporting, setExporting] = useState(false);
+  const requestId = useRef(0);
   const [lastSyncAt, setLastSyncAt] = useState(null);
   const [natsState, setNatsState] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [syncing, setSyncing] = useState(false);
+  const [syncMenuOpen, setSyncMenuOpen] = useState(false);
+  const [syncError, setSyncError] = useState('');
+  const [syncingPo, setSyncingPo] = useState('');
+  const [notice, setNotice] = useState('');
   const [activeFilter, setActiveFilter] = useState(null);
   const [filterValues, setFilterValues] = useState([]);
   const [filterSearch, setFilterSearch] = useState('');
@@ -104,10 +128,12 @@ export default function PurchasingDataPo() {
 
   const handleSort = (column, direction) => {
     setSortConfig({ column, direction });
+    setPage(1);
     setActiveFilter(null);
   };
 
   const toggleFilterValue = (column, value) => {
+    setPage(1);
     setSelectedFilters((current) => {
       const values = current[column] || [];
       const nextValues = values.includes(String(value))
@@ -121,6 +147,7 @@ export default function PurchasingDataPo() {
   };
 
   const resetColumnFilter = (column) => {
+    setPage(1);
     setSelectedFilters((current) => {
       const next = { ...current };
       delete next[column];
@@ -168,81 +195,124 @@ export default function PurchasingDataPo() {
   };
 
   const loadData = useCallback(async (opts = {}) => {
+    const currentRequest = ++requestId.current;
+    const currentPage = opts.page ?? page;
+    const currentPageSize = opts.pageSize ?? pageSize;
     const currentSearch = opts.search ?? search;
     const currentStatus = opts.status ?? status;
 
-    setLoading(true);
-    setError('');
+    // silent: pembaruan latar belakang, tabel lama tetap tampil sampai data baru siap.
+    if (!opts.silent) {
+      setLoading(true);
+      setError('');
+    }
     try {
-      const params = new URLSearchParams({ page: '1', limit: '200' });
-      if (currentSearch.trim()) params.set('search', currentSearch.trim());
-      if (currentStatus) params.set('status', currentStatus);
-      if (sortConfig.column && sortConfig.direction) {
-        params.set('sort_by', sortConfig.column);
-        params.set('sort_dir', sortConfig.direction);
-      }
-      if (Object.keys(selectedFilters).length) {
-        params.set('filters', JSON.stringify(selectedFilters));
-      }
+      const params = buildPoParams({ page: currentPage, limit: currentPageSize, search: currentSearch, status: currentStatus, sortConfig, selectedFilters });
 
       const response = await fetch(apiUrl(`purchasing/po?${params.toString()}`));
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Gagal memuat data PO.');
+      if (currentRequest !== requestId.current) return;
       setTotal(Number(result.meta?.total) || 0);
-      let allRows = Array.isArray(result.data) ? result.data : [];
-      const totalPages = Number(result.meta?.total_pages) || 1;
-      for (let nextPage = 2; nextPage <= totalPages; nextPage += 1) {
-        const nextParams = new URLSearchParams(params);
-        nextParams.set('page', String(nextPage));
-        const nextResponse = await fetch(apiUrl(`purchasing/po?${nextParams.toString()}`));
-        const nextResult = await nextResponse.json().catch(() => ({}));
-        if (!nextResponse.ok) throw new Error(nextResult.error || 'Gagal memuat data PO.');
-        allRows = allRows.concat(Array.isArray(nextResult.data) ? nextResult.data : []);
-      }
-      setRows(allRows);
+      setRows(Array.isArray(result.data) ? result.data : []);
       setLastSyncAt(result.meta?.last_sync_at || null);
     } catch (err) {
+      if (currentRequest !== requestId.current || opts.silent) return;
       setError(err.message);
       setRows([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [search, status, sortConfig, selectedFilters]);
+  }, [page, pageSize, search, status, sortConfig, selectedFilters]);
 
   // Debounce untuk search & status agar tidak fetch tiap ketikan.
   // Reset ke halaman 1 dilakukan di handler input, bukan di dalam effect.
   useEffect(() => {
     const timer = setTimeout(() => {
-      loadData({ page: 1 });
-    }, 400);
+      loadData();
+    }, 250);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, status, sortConfig, selectedFilters]);
+  }, [loadData]);
 
+  const loadDataRef = useRef(loadData);
+  useEffect(() => { loadDataRef.current = loadData; }, [loadData]);
+
+  // Cek ringan tiap 30 detik; tabel hanya dimuat ulang bila versi data berubah.
+  // Tab yang tidak dilihat tidak mengirim permintaan sama sekali.
   useEffect(() => {
     let active = true;
-    const refreshNatsStatus = async () => {
+    let versi = null;
+    const cekPembaruan = async () => {
+      if (document.hidden) return;
       try {
         const response = await fetch(apiUrl('purchasing/sync-status'));
         const result = await response.json().catch(() => ({}));
-        if (active && response.ok) setNatsState(result.nats || null);
-      } catch { /* status koneksi akan dicoba lagi pada interval berikutnya */ }
+        if (!active || !response.ok) return;
+        setNatsState(result.nats || null);
+        setSyncError(result.last_sync_status === 'failed' ? (result.last_sync_message || 'Sync terakhir gagal.') : '');
+        if (versi !== null && result.versi_data !== versi) loadDataRef.current({ silent: true });
+        versi = result.versi_data ?? null;
+      } catch { /* dicoba lagi pada pengecekan berikutnya */ }
     };
-    refreshNatsStatus();
-    const timer = setInterval(refreshNatsStatus, 15000);
-    return () => { active = false; clearInterval(timer); };
+    cekPembaruan();
+    const timer = setInterval(cekPembaruan, 30000);
+    document.addEventListener('visibilitychange', cekPembaruan);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', cekPembaruan);
+    };
   }, []);
 
-  const resetToFirstPage = () => {};
+  const resetToFirstPage = () => setPage(1);
 
-  const handleSync = async () => {
+  useEffect(() => {
+    if (!syncMenuOpen) return undefined;
+    const close = (event) => {
+      if (event.key === 'Escape' || (event.type === 'mousedown' && !event.target.closest('.po-sync-menu'))) setSyncMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [syncMenuOpen]);
+
+  const handleSyncPo = async (noPo) => {
+    if (syncingPo) return;
+    setSyncingPo(noPo);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(apiUrl(`purchasing/sync/po/${encodeURIComponent(noPo)}`), { method: 'POST' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || `Gagal memperbarui ${noPo}.`);
+      if (!result.tampil) setNotice(`${noPo} tersimpan, tetapi tidak tampil karena purchaser "${result.purchaser || 'kosong'}" tidak aktif di Master Purchaser.`);
+      else setNotice(result.berubah ? `${noPo} berhasil diperbarui.` : `${noPo} sudah sesuai dengan Akurasi.`);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncingPo('');
+    }
+  };
+
+  const handleSync = async (mode) => {
+    setSyncMenuOpen(false);
     if (syncing) return;
+    if (mode === 'semua' && !window.confirm('Sync semua mengambil ulang seluruh PO dan bisa memakan waktu lama. Lanjutkan?')) return;
     setSyncing(true);
     setError('');
+    setNotice('');
     try {
       // Sinkronisasi berjalan di latar belakang agar tidak terkena timeout Cloudflare (524)
-      const response = await fetch(apiUrl('purchasing/sync'), { method: 'POST' });
+      const response = await fetch(apiUrl('purchasing/sync'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode })
+      });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Gagal sinkronisasi.');
 
@@ -256,8 +326,13 @@ export default function PurchasingDataPo() {
           if (!statusRes.ok) throw new Error(statusData.error || 'Gagal memeriksa status sinkronisasi.');
           if (!statusData.running) {
             if (statusData.last_sync_status === 'failed') {
-              throw new Error(statusData.last_sync_message || 'Sinkronisasi dari Akurasi gagal.');
+              setSyncError(statusData.last_sync_message || 'Sync terakhir gagal.');
+              // Sebagian PO bisa saja sudah tersimpan sebelum sync gagal.
+              await loadData();
+              throw new Error(`Sync gagal: ${statusData.last_sync_message || 'tidak ada keterangan dari Akurasi.'}`);
             }
+            setSyncError('');
+            setNotice(statusData.last_sync_message || 'Sync selesai.');
             break;
           }
         }
@@ -271,10 +346,22 @@ export default function PurchasingDataPo() {
     }
   };
 
-  const handleExportCsv = () => {
-    if (!rows.length) return;
-    const header = COLUMNS.filter((c) => c.key !== 'no').map((c) => c.label);
-    const lines = rows.map((row, idx) => [
+  const handleExportCsv = async () => {
+    if (!total || exporting) return;
+    setExporting(true);
+    setError('');
+    try {
+      const allRows = [];
+      const totalPages = Math.ceil(total / 200);
+      for (let exportPage = 1; exportPage <= totalPages; exportPage += 1) {
+        const params = buildPoParams({ page: exportPage, limit: 200, search, status, sortConfig, selectedFilters });
+        const response = await fetch(apiUrl(`purchasing/po?${params.toString()}`));
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Gagal mengekspor data PO.');
+        allRows.push(...(Array.isArray(result.data) ? result.data : []));
+      }
+      const header = COLUMNS.map((c) => c.label);
+      const lines = allRows.map((row, idx) => [
       idx + 1,
       row.tgl_po || '', row.periode || '', row.no_po || '', row.revisi || '', row.kode || '',
       row.nama_pemasok || '', row.purchaser || '', row.tgl_perkiraan || '',
@@ -290,6 +377,11 @@ export default function PurchasingDataPo() {
     link.download = 'data-po.csv';
     link.click();
     URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExporting(false);
+    }
   };
 
   const sortedRows = [...rows].sort((a, b) => {
@@ -318,7 +410,11 @@ export default function PurchasingDataPo() {
     return sortConfig.direction === 'asc' ? result : -result;
   });
 
-  const summary = useMemo(() => ({ from: total ? 1 : 0, to: total }), [total]);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const searchedPo = search.trim().toUpperCase();
+  const canFetchSearchedPo = canSync && /^AI-[A-Z0-9]+-[0-9]+(-[0-9]+)?$/.test(searchedPo);
+  const columnCount = COLUMNS.length + (canSync ? 1 : 0);
+  const summary = { from: total ? (page - 1) * pageSize + 1 : 0, to: Math.min(page * pageSize, total) };
 
   return (
     <PurchasingLayout>
@@ -348,35 +444,65 @@ export default function PurchasingDataPo() {
             {loading ? 'Memuat...' : `${total} data`}
             {lastSyncAt && <span className="hidden lg:inline text-slate-400"> · sync {new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(lastSyncAt))}</span>}
           </span>
-          {natsState && <span className={`text-xs whitespace-nowrap ${natsState.connected ? 'text-emerald-700' : 'text-amber-700'}`} title={natsState.last_error || (natsState.last_message_at ? `Pesan NATS terakhir: ${new Date(natsState.last_message_at).toLocaleString('id-ID')}` : 'Menunggu pesan PO baru dari NATS')}>
+          {syncError && <span className="text-xs whitespace-nowrap text-amber-700" title={syncError}>Sync terakhir gagal</span>}
+          {natsState && <span className={`text-xs whitespace-nowrap ${natsState.connected ? 'text-emerald-700' : 'text-amber-700'}`} title={!natsState.connected ? `NATS hanya bisa dijangkau dari jaringan kantor. Data tetap diperbarui lewat sync berkala.${natsState.last_error ? ` (${natsState.last_error})` : ''}` : natsState.last_error || (natsState.last_message_at ? `Pesan NATS terakhir: ${new Date(natsState.last_message_at).toLocaleString('id-ID')}` : 'Menunggu pesan PO baru dari NATS')}>
             NATS {natsState.connected ? 'terhubung' : 'terputus'}
           </span>}
           <div className="flex items-center gap-2 sm:ml-auto">
-            <button
-              type="button"
-              onClick={handleSync}
-              disabled={syncing || loading}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold shadow-sm hover:bg-slate-50 disabled:opacity-60 transition-colors cursor-pointer"
-              title="Tarik data terbaru dari Akurasi ke penyimpanan lokal"
-            >
-              <RefreshCw className={`w-4 h-4 text-teal-600 ${syncing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">{syncing ? 'Menyinkronkan...' : 'Sync'}</span>
-            </button>
-            <button
+            {canSync && <div className="po-sync-menu relative inline-flex rounded-xl border border-slate-200 bg-white shadow-sm">
+              <button
+                type="button"
+                onClick={() => handleSync('terbaru')}
+                disabled={syncing || loading}
+                className="inline-flex items-center gap-2 rounded-l-xl px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors cursor-pointer"
+                title="Ambil PO 60 hari terakhir dan PO yang belum selesai"
+              >
+                <RefreshCw className={`w-4 h-4 text-teal-600 ${syncing ? 'animate-spin' : ''}`} />
+                <span className="whitespace-nowrap">{syncing ? 'Menyinkronkan...' : 'Sync terbaru'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSyncMenuOpen((open) => !open)}
+                disabled={syncing || loading}
+                className="rounded-r-xl border-l border-slate-200 px-2.5 text-slate-500 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                aria-label="Pilihan sync lainnya"
+                aria-haspopup="menu"
+                aria-expanded={syncMenuOpen}
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+              {syncMenuOpen && <div role="menu" className="absolute left-0 sm:left-auto sm:right-0 top-full z-50 mt-1.5 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                <button type="button" role="menuitem" onClick={() => handleSync('terbaru')} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-50 cursor-pointer">
+                  <span className="block text-sm font-semibold text-slate-700">Sync terbaru</span>
+                  <span className="block text-xs text-slate-500">PO 60 hari terakhir dan yang belum selesai</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => handleSync('semua')} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-50 cursor-pointer">
+                  <span className="block text-sm font-semibold text-slate-700">Sync semua</span>
+                  <span className="block text-xs text-slate-500">Seluruh PO, bisa memakan waktu lama</span>
+                </button>
+              </div>}
+            </div>}
+            {canExport && <button
               type="button"
               onClick={handleExportCsv}
-              disabled={rows.length === 0}
+              disabled={total === 0 || exporting}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-semibold shadow-sm hover:bg-slate-50 disabled:opacity-60 transition-colors cursor-pointer"
             >
               <Download className="w-4 h-4 text-teal-600" />
-              <span className="hidden sm:inline">Export</span>
-            </button>
+              <span className="hidden sm:inline">{exporting ? 'Mengekspor...' : 'Export'}</span>
+            </button>}
           </div>
         </div>
 
         {error && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
             {error}
+          </div>
+        )}
+
+        {notice && (
+          <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-800" role="status">
+            {notice}
           </div>
         )}
 
@@ -448,19 +574,20 @@ export default function PurchasingDataPo() {
                       )}
                     </th>
                   ))}
+                  {canSync && <th className="sticky right-0 z-10 bg-slate-50 border-l border-slate-200 py-3.5 px-4 text-center text-xs font-bold uppercase tracking-wide text-slate-500">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading && (
                   <tr>
-                    <td colSpan={COLUMNS.length} className="py-12 text-center text-slate-500">
+                    <td colSpan={columnCount} className="py-12 text-center text-slate-500">
                       Memuat data PO...
                     </td>
                   </tr>
                 )}
                {!loading && sortedRows.map((row, idx) => (
                   <tr key={row.no_po || idx} className="hover:bg-teal-50/40 transition-colors">
-                    <td className="py-3 px-4 text-center text-slate-500">{idx + 1}</td>
+                    <td className="py-3 px-4 text-center text-slate-500">{(page - 1) * pageSize + idx + 1}</td>
                     <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{formatTanggal(row.tgl_po)}</td>
                     <td className="py-3 px-4 text-slate-600">{row.periode}</td>
                     <td className="py-3 px-4 font-semibold text-slate-800 whitespace-nowrap">{row.no_po}</td>
@@ -484,12 +611,35 @@ export default function PurchasingDataPo() {
                     <td className="py-3 px-4 text-slate-600">{row.deskripsi_pajak}</td>
                     <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{row.no_so || '-'}</td>
                     <td className="py-3 px-4 text-slate-600 whitespace-nowrap">{row.no_pr || '-'}</td>
+                    {canSync && <td className="sticky right-0 bg-white border-l border-slate-200 py-3 px-4 text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleSyncPo(row.no_po)}
+                        disabled={Boolean(syncingPo)}
+                        className="inline-flex rounded-lg border border-slate-200 p-1.5 text-teal-600 hover:bg-teal-50 disabled:opacity-50 cursor-pointer"
+                        title={`Perbarui ${row.no_po} dari Akurasi`}
+                        aria-label={`Perbarui ${row.no_po} dari Akurasi`}
+                      >
+                        <RefreshCw className={`w-4 h-4 ${syncingPo === row.no_po ? 'animate-spin' : ''}`} />
+                      </button>
+                    </td>}
                   </tr>
                 ))}
                 {!loading && rows.length === 0 && (
                   <tr>
-                    <td colSpan={COLUMNS.length} className="py-12 text-center text-slate-500">
-                      Tidak ada data PO yang cocok dengan filter.
+                    <td colSpan={columnCount} className="py-12 text-slate-500">
+                      <div className="sticky left-0 inline-flex flex-col items-start px-5">
+                      <p>Tidak ada data PO yang cocok dengan filter.</p>
+                      {canFetchSearchedPo && <button
+                        type="button"
+                        onClick={() => handleSyncPo(searchedPo)}
+                        disabled={Boolean(syncingPo)}
+                        className="mt-3 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-4 h-4 text-teal-600 ${syncingPo ? 'animate-spin' : ''}`} />
+                        Ambil {searchedPo} dari Akurasi
+                      </button>}
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -499,11 +649,24 @@ export default function PurchasingDataPo() {
 
           {/* Pagination */}
           <div className="border-t border-slate-100 px-5 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50/60">
-            <div className="text-sm text-slate-600">Semua {total} data ditampilkan</div>
+            <div className="flex items-center gap-2 text-sm text-slate-600">
+              <span>Tampilkan</span>
+              <select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} className="rounded border border-slate-200 px-2 py-1">
+                {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+              <span>baris per halaman</span>
+            </div>
             <div className="flex items-center gap-3">
               <span className="text-sm text-slate-600">
                 {summary.from} - {summary.to} dari {total}
               </span>
+              <button type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))} className="rounded border border-slate-200 p-1 disabled:opacity-40" aria-label="Halaman sebelumnya">
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="text-sm text-slate-600">{page} / {totalPages}</span>
+              <button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((current) => Math.min(totalPages, current + 1))} className="rounded border border-slate-200 p-1 disabled:opacity-40" aria-label="Halaman berikutnya">
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </div>

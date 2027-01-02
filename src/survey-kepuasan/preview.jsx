@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, Link2, Maximize, Minus, Plus, RefreshCw, Share2, MessageCircle, X, Send } from 'lucide-react';
 import { PaperForm, pdf } from './paper';
 
-const STEPS = [50, 75, 100, 125, 150, 200], PAPER = 794;
+const STEPS = [50, 75, 100, 125, 150, 200], PAPER = 794, DEFAULT_ZOOM = 130;
 
 // Form cetak dengan zoom. Jumlah halaman diambil dari PDF aslinya.
 export function PaperView({ form, id }) {
@@ -18,7 +18,7 @@ export function PaperView({ form, id }) {
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  const base = Math.min(PAPER, room), fit = Math.min(200, Math.floor(Math.max(base, room - 50) / base * 100)), zoomLevel=zoom??fit;
+  const base = Math.min(PAPER, room), fit = Math.min(200, Math.floor(Math.max(base, room - 50) / base * 100)), zoomLevel=zoom??Math.min(DEFAULT_ZOOM,fit);
   const smaller = STEPS.filter(s => s < zoomLevel).at(-1), bigger = STEPS.find(s => s > zoomLevel);
   return <>
     <div className="sk-pvzoom" role="toolbar" aria-label="Ukuran pratinjau">
@@ -60,7 +60,7 @@ export function ShareButton({ url, busy, copied, onCopy, onWhatsApp, onGenerate 
       <p>Masukkan nomor WhatsApp customer. Chat akan terbuka dengan pesan pengingat dan link survei siap dikirim.</p>
       <label htmlFor="sk-wa-phone">Nomor WhatsApp</label><input id="sk-wa-phone" type="tel" inputMode="tel" autoFocus placeholder="08xxxxxxxxxx atau 62xxxxxxxxxx" value={phone} onChange={e=>{setPhone(e.target.value);setPhoneError('')}}/>
       {phoneError&&<small className="sk-wa-error">{phoneError}</small>}
-      <div className="sk-wa-notice">Link berlaku untuk satu responden dan hanya bisa digunakan satu kali.</div>
+      <div className="sk-wa-notice">Link berlaku untuk satu responden dan hanya bisa digunakan satu kali, paling lama 1 bulan sejak dibuat.</div>
       <div className="sk-wa-actions"><button type="button" className="sk-btn" onClick={()=>setWhatsapp(false)}>Batal</button><button type="submit" className="sk-btn-primary"><Send size={15}/> Buka WhatsApp</button></div>
     </form></div>}
   </div>;

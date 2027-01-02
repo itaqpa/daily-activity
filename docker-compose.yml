@@ -10,7 +10,7 @@ services:
       DB_DATABASE: ${DB_DATABASE:-db_aqpa_indonesia}
       DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
-      JWT_SECRET: ${JWT_SECRET:-change-this-secret}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET belum diisi di .env}
     volumes:
       - .:/app
       - backend_node_modules:/app/node_modules

@@ -39,10 +39,10 @@ export default function ManajemenAkses() {
         fetch(apiUrl('/jabatans')).then(r => r.json()),
         fetch(apiUrl('/users')).then(r => r.json())
       ]);
-      setPermissions(permRes || []);
-      setDivisis(divRes || []);
-      setJabatans(jabRes || []);
-      setUsers(usrRes || []);
+      setPermissions(Array.isArray(permRes) ? permRes : []);
+      setDivisis(Array.isArray(divRes) ? divRes : []);
+      setJabatans(Array.isArray(jabRes) ? jabRes : []);
+      setUsers(Array.isArray(usrRes) ? usrRes : []);
     } catch (error) {
       console.error('Error fetching master data:', error);
     } finally {
@@ -246,11 +246,13 @@ export default function ManajemenAkses() {
         }
       }
       
-      await Promise.all(promises);
+      const responses = await Promise.all(promises);
+      const failed = responses.find(response => !response.ok);
+      if (failed) throw new Error((await failed.json().catch(() => ({}))).error || 'Gagal menyimpan.');
       setNotification('Hak akses berhasil disimpan!');
       setTimeout(() => setNotification(''), 3000);
     } catch (error) {
-      setNotification('Gagal menyimpan.');
+      setNotification(error.message || 'Gagal menyimpan.');
     } finally {
       setIsSaving(false);
     }

@@ -1,4 +1,6 @@
 export const LOW = 0.4;
+// Pilihan "tidak tahu" tampil sebagai N/A; nilai yang tersimpan tetap 'TT' supaya jawaban lama terbaca.
+export const na = v => (v === 'TT' ? 'N/A' : v);
 const avg = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
 
 // Jawaban lama (V1) maupun baru ({v:2,a}) dijadikan peta {idPertanyaan: nilai}.
